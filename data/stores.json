@@ -1,0 +1,32 @@
+[
+  {
+    "slug": "quezon-city-showroom",
+    "name": "Main Showroom",
+    "type": "Showroom",
+    "address": "123 Sample Avenue, Brgy. Example",
+    "city": "Quezon City, Metro Manila",
+    "phone": "0900 000 0001",
+    "hours": "Mon–Sat, 9:00 AM – 6:00 PM",
+    "map_query": "Quezon City, Metro Manila"
+  },
+  {
+    "slug": "makati-branch",
+    "name": "Makati Branch",
+    "type": "Branch",
+    "address": "Unit 4, 456 Placeholder Street",
+    "city": "Makati City, Metro Manila",
+    "phone": "0900 000 0002",
+    "hours": "Mon–Sat, 9:00 AM – 6:00 PM",
+    "map_query": "Makati City, Metro Manila"
+  },
+  {
+    "slug": "cebu-branch",
+    "name": "Cebu Branch",
+    "type": "Branch",
+    "address": "789 Demo Road, Brgy. Sample",
+    "city": "Cebu City, Cebu",
+    "phone": "0900 000 0003",
+    "hours": "Mon–Sat, 8:30 AM – 5:30 PM",
+    "map_query": "Cebu City, Cebu"
+  }
+]
