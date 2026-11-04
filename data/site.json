@@ -1,0 +1,81 @@
+{
+  "name": "Moderno Konsepto",
+  "tagline": "Modern Surfaces for Thoughtful Spaces",
+  "announcement": "Free design consultation for new projects — request a quotation today",
+  "founded": 2010,
+  "email": "hello@modernokonsepto.ph",
+  "phones": [
+    { "number": "0900 000 0001", "label": "Main Showroom, Quezon City" },
+    { "number": "0900 000 0002", "label": "Makati Branch" },
+    { "number": "0900 000 0003", "label": "Cebu Branch" }
+  ],
+  "socials": {
+    "facebook": "https://facebook.com/",
+    "instagram": "https://instagram.com/",
+    "tiktok": "https://tiktok.com/"
+  },
+  "catalog_url": null,
+  "hero_slides": [
+    {
+      "eyebrow": "Indoor WPC Panels",
+      "title": "Fluted Walls, Effortless Warmth",
+      "subtitle": "Water-resistant, termite-proof wall panels that install in a day.",
+      "cta": { "label": "Explore WPC Panels", "to": "/products?category=indoor-wpc" },
+      "swatch": ["#8b5a3c", "#b07a52", "#d4a373"]
+    },
+    {
+      "eyebrow": "SPC Flooring",
+      "title": "Floors Built for Everyday Life",
+      "subtitle": "Rigid-core, 100% waterproof flooring with a real-wood look.",
+      "cta": { "label": "See Flooring", "to": "/products?category=spc-flooring" },
+      "swatch": ["#6b5844", "#9c8468", "#c9b79c"]
+    },
+    {
+      "eyebrow": "Flexible Stone",
+      "title": "The Look of Stone, Without the Weight",
+      "subtitle": "Bendable stone veneer for curved walls, columns, and facades.",
+      "cta": { "label": "Discover FlexiStone", "to": "/products?category=flexible-stone" },
+      "swatch": ["#5c5c58", "#8d8a83", "#c2beb5"]
+    }
+  ],
+  "about": {
+    "headline": "Why Choose Moderno Konsepto?",
+    "paragraphs": [
+      "Moderno Konsepto brings modern, low-maintenance surface solutions to Filipino homes and businesses. We source and supply wall panels, flooring, and decorative surfaces that look premium and stand up to our tropical climate.",
+      "Since 2010 we have worked alongside architects, interior designers, contractors, and homeowners — helping them pick the right material, estimate the right quantity, and finish projects on time."
+    ],
+    "stats": [
+      { "value": "15+", "label": "Years in the industry" },
+      { "value": "2,500+", "label": "Projects supplied" },
+      { "value": "60+", "label": "Dealer partners" }
+    ]
+  },
+  "features": [
+    {
+      "icon": "badge-check",
+      "title": "Premium Quality",
+      "description": "Every batch goes through quality checks so colors, dimensions, and finishes stay consistent from order to order."
+    },
+    {
+      "icon": "leaf",
+      "title": "Sustainable Materials",
+      "description": "Recycled wood fiber, bamboo, and low-VOC materials that are kinder to the planet and to the people living with them."
+    },
+    {
+      "icon": "users",
+      "title": "Trusted by Professionals",
+      "description": "Specified by architects, designers, and builders who need materials that perform as good as they look."
+    }
+  ],
+  "partner": {
+    "headline": "Partner With Us",
+    "body": "Become a Moderno Konsepto dealer and offer modern, eco-friendly surfaces to your customers. Dealers get wholesale pricing, marketing support, and priority stock allocation.",
+    "benefits": [
+      "Wholesale and volume pricing",
+      "Display samples and marketing materials",
+      "Product training for your sales team",
+      "Priority stock allocation"
+    ]
+  },
+  "trusted_by": ["Northpoint Builders", "Casa Lumina Interiors", "Metro Hardware", "Isla Resorts", "Arkitekto Studio", "BuildRight Depot"]
+}

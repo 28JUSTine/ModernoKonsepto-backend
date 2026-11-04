@@ -1,0 +1,50 @@
+[
+  {
+    "slug": "indoor-wpc",
+    "name": "Indoor WPC Panels",
+    "short_name": "Indoor WPC",
+    "description": "Wood-plastic composite wall and ceiling panels with fluted and flat profiles. Water-resistant, termite-proof, and ready to install.",
+    "swatch": ["#8b5a3c", "#b07a52", "#d4a373"],
+    "image": null
+  },
+  {
+    "slug": "outdoor-wpc",
+    "name": "Outdoor WPC Decking & Cladding",
+    "short_name": "Outdoor WPC",
+    "description": "UV-stabilized composite decking and exterior cladding that won't rot, splinter, or need yearly varnish.",
+    "swatch": ["#4a3b2f", "#6e5643", "#97795e"],
+    "image": null
+  },
+  {
+    "slug": "spc-flooring",
+    "name": "SPC Flooring",
+    "short_name": "SPC Flooring",
+    "description": "Stone-plastic composite click-lock flooring. 100% waterproof, scratch-resistant, and quiet underfoot.",
+    "swatch": ["#6b5844", "#9c8468", "#c9b79c"],
+    "image": null
+  },
+  {
+    "slug": "pvc-panels",
+    "name": "PVC Panels",
+    "short_name": "PVC Panels",
+    "description": "Lightweight marble-look and woodgrain PVC sheets for feature walls, ceilings, and wet areas.",
+    "swatch": ["#e7e2da", "#cfc6b8", "#a89f91"],
+    "image": null
+  },
+  {
+    "slug": "mdf-boards",
+    "name": "MDF Boards",
+    "short_name": "MDF",
+    "description": "Pre-finished and flexible MDF boards for cabinetry, furniture, and curved interior details.",
+    "swatch": ["#a67c52", "#c49a6c", "#e0c097"],
+    "image": null
+  },
+  {
+    "slug": "flexible-stone",
+    "name": "Flexible Stone Veneer",
+    "short_name": "Flexible Stone",
+    "description": "Thin, bendable veneers made from real stone particles. Wrap columns, curves, and facades without heavy slabs.",
+    "swatch": ["#5c5c58", "#8d8a83", "#c2beb5"],
+    "image": null
+  }
+]

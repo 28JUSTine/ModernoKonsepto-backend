@@ -1,0 +1,199 @@
+[
+  {
+    "slug": "mk-fluted-wpc-panel",
+    "name": "MK Fluted WPC Wall Panel",
+    "category": "indoor-wpc",
+    "summary": "Classic fluted profile that adds depth and warmth to living rooms, lobbies, and headboards.",
+    "description": "Our best-selling fluted wall panel combines wood fiber and polymer for a warm timber look that won't swell, warp, or attract termites. Panels lock together with a tongue-and-groove edge and can be installed over existing walls.",
+    "features": ["Water-resistant and termite-proof", "Tongue-and-groove installation", "No painting or varnish needed", "Fire-retardant core"],
+    "specs": { "Size": "160mm x 24mm x 2900mm", "Material": "Wood-plastic composite", "Finish": "Woodgrain film lamination", "Application": "Interior walls and ceilings" },
+    "colors": [
+      { "name": "Teak", "hex": "#b07a52" },
+      { "name": "Walnut", "hex": "#6e4b35" },
+      { "name": "Oak", "hex": "#d4a373" },
+      { "name": "Charcoal", "hex": "#3a3633" }
+    ],
+    "tags": ["fluted", "wall panel", "wpc"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-great-wall-wpc",
+    "name": "MK Great Wall WPC Panel",
+    "category": "indoor-wpc",
+    "summary": "Wide, bold grooves for statement walls in commercial and residential spaces.",
+    "description": "A wider groove profile that creates strong vertical lines — ideal for reception walls, feature walls, and TV walls. Lightweight panels make installation quick with clips or adhesive.",
+    "features": ["Bold grooved profile", "Lightweight and easy to cut", "Low maintenance", "Consistent color batches"],
+    "specs": { "Size": "195mm x 12mm x 2900mm", "Material": "Wood-plastic composite", "Finish": "Woodgrain film lamination", "Application": "Interior walls" },
+    "colors": [
+      { "name": "Natural Oak", "hex": "#caa27a" },
+      { "name": "Smoked Walnut", "hex": "#5b4030" },
+      { "name": "Ash Grey", "hex": "#8e8a84" }
+    ],
+    "tags": ["grooved", "wall panel", "wpc"],
+    "featured": false,
+    "image": null
+  },
+  {
+    "slug": "mk-timber-tube-baffle",
+    "name": "MK Timber Tube & Baffle Ceiling",
+    "category": "indoor-wpc",
+    "summary": "Linear ceiling baffles and timber tubes for cafes, offices, and high ceilings.",
+    "description": "Create rhythm overhead with composite baffles and timber tubes. Suspended on a hidden carrier system, they soften acoustics and hide services while keeping a natural timber look.",
+    "features": ["Suspended carrier system", "Helps diffuse sound", "Hides ceiling services", "Available in multiple depths"],
+    "specs": { "Size": "50mm x 100mm x 2900mm (baffle)", "Material": "Wood-plastic composite", "Finish": "Woodgrain film lamination", "Application": "Interior ceilings" },
+    "colors": [
+      { "name": "Teak", "hex": "#b07a52" },
+      { "name": "Maple", "hex": "#e0c097" }
+    ],
+    "tags": ["ceiling", "baffle", "timber tube"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-outdoor-wpc-decking",
+    "name": "MK Outdoor WPC Decking",
+    "category": "outdoor-wpc",
+    "summary": "Co-extruded composite decking for pool decks, balconies, and garden walkways.",
+    "description": "A protective polymer cap shields the board from UV, stains, and moisture. Slip-resistant texture makes it safe around pools, and it never needs sanding or re-staining.",
+    "features": ["UV-stabilized co-extruded cap", "Slip-resistant surface", "Won't rot or splinter", "Hidden clip installation"],
+    "specs": { "Size": "140mm x 23mm x 2900mm", "Material": "Co-extruded WPC", "Finish": "3D embossed woodgrain", "Application": "Outdoor floors and decks" },
+    "colors": [
+      { "name": "Teak", "hex": "#9b6a45" },
+      { "name": "Coffee", "hex": "#4a3b2f" },
+      { "name": "Stone Grey", "hex": "#7d7a74" }
+    ],
+    "tags": ["decking", "outdoor", "pool"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-outdoor-wpc-cladding",
+    "name": "MK Outdoor WPC Cladding",
+    "category": "outdoor-wpc",
+    "summary": "Exterior wall cladding that keeps facades looking new for years.",
+    "description": "Weather-resistant composite cladding for facades, fences, and gates. Interlocking boards install horizontally or vertically.",
+    "features": ["Weather and UV resistant", "Horizontal or vertical install", "No repainting needed", "Termite-proof"],
+    "specs": { "Size": "156mm x 21mm x 2900mm", "Material": "Co-extruded WPC", "Finish": "Woodgrain", "Application": "Exterior walls, fences" },
+    "colors": [
+      { "name": "Redwood", "hex": "#8a4b34" },
+      { "name": "Coffee", "hex": "#4a3b2f" }
+    ],
+    "tags": ["cladding", "facade", "outdoor"],
+    "featured": false,
+    "image": null
+  },
+  {
+    "slug": "mk-premium-spc-flooring",
+    "name": "MK Premium SPC Flooring",
+    "category": "spc-flooring",
+    "summary": "Rigid-core click-lock flooring that's 100% waterproof — perfect for kitchens and condos.",
+    "description": "Stone-plastic composite core with a high-definition woodgrain layer and a tough wear layer. Click-lock edges allow floating installation over most existing floors.",
+    "features": ["100% waterproof core", "Scratch-resistant wear layer", "Click-lock floating install", "Built-in acoustic underlay"],
+    "specs": { "Size": "1220mm x 180mm x 5mm", "Wear Layer": "0.3mm", "Underlay": "1mm IXPE", "Application": "Residential and light commercial floors" },
+    "colors": [
+      { "name": "Light Oak", "hex": "#c9b79c" },
+      { "name": "Smoked Oak", "hex": "#9c8468" },
+      { "name": "Walnut", "hex": "#6b5844" },
+      { "name": "Grey Ash", "hex": "#a7a29a" }
+    ],
+    "tags": ["flooring", "spc", "waterproof"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-herringbone-spc",
+    "name": "MK Herringbone SPC Flooring",
+    "category": "spc-flooring",
+    "summary": "Timeless herringbone pattern in a waterproof, easy-care floor.",
+    "description": "Short planks with A/B click profiles let you lay a classic herringbone floor without glue. A favorite for living areas and boutique retail.",
+    "features": ["A/B click herringbone system", "100% waterproof", "Matte natural texture", "Pet friendly"],
+    "specs": { "Size": "600mm x 120mm x 5mm", "Wear Layer": "0.5mm", "Underlay": "1mm IXPE", "Application": "Residential and commercial floors" },
+    "colors": [
+      { "name": "Honey Oak", "hex": "#c49a6c" },
+      { "name": "Natural", "hex": "#d8c3a5" }
+    ],
+    "tags": ["flooring", "herringbone"],
+    "featured": false,
+    "image": null
+  },
+  {
+    "slug": "mk-pvc-marble-sheet",
+    "name": "MK PVC Marble Sheet",
+    "category": "pvc-panels",
+    "summary": "High-gloss marble-look sheets — the luxury of marble at a fraction of the weight and cost.",
+    "description": "UV-coated PVC sheets with realistic marble veining. Great for feature walls, bathrooms, and retail displays. Cut with standard tools and install with adhesive.",
+    "features": ["High-gloss UV coating", "Waterproof", "Lightweight and easy to cut", "Seamless-look joints"],
+    "specs": { "Size": "1220mm x 2440mm x 3mm", "Material": "PVC with UV coating", "Finish": "High gloss / matte", "Application": "Interior walls, wet areas" },
+    "colors": [
+      { "name": "Carrara White", "hex": "#e7e2da" },
+      { "name": "Calacatta Gold", "hex": "#e9dcc3" },
+      { "name": "Nero Black", "hex": "#2c2b2a" }
+    ],
+    "tags": ["pvc", "marble", "sheet"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-pvc-vgroove",
+    "name": "MK PVC V-Groove Panel",
+    "category": "pvc-panels",
+    "summary": "Budget-friendly V-groove ceiling and wall panels in clean woodgrain finishes.",
+    "description": "Interlocking V-groove PVC strips are a practical, moisture-proof choice for ceilings, kitchens, and service areas.",
+    "features": ["Moisture-proof", "Interlocking strips", "Budget friendly", "Easy to clean"],
+    "specs": { "Size": "200mm x 8mm x 5800mm", "Material": "PVC", "Finish": "Woodgrain / plain", "Application": "Ceilings and walls" },
+    "colors": [
+      { "name": "White", "hex": "#f2f0ec" },
+      { "name": "Maple", "hex": "#d9b98f" }
+    ],
+    "tags": ["pvc", "ceiling", "v-groove"],
+    "featured": false,
+    "image": null
+  },
+  {
+    "slug": "mk-flexiboard-mdf",
+    "name": "MK FlexiBoard MDF",
+    "category": "mdf-boards",
+    "summary": "Kerfed, bendable MDF for curved counters, columns, and furniture.",
+    "description": "Pre-cut grooves allow the board to bend into smooth curves for reception counters, round columns, and custom furniture. Paint, laminate, or veneer it after forming.",
+    "features": ["Bends to tight radii", "Paintable and laminatable", "Consistent density", "Low formaldehyde (E1)"],
+    "specs": { "Size": "1220mm x 2440mm x 9mm", "Material": "Medium-density fiberboard", "Emission Class": "E1", "Application": "Furniture and curved interiors" },
+    "colors": [{ "name": "Raw", "hex": "#c49a6c" }],
+    "tags": ["mdf", "flexible", "curved"],
+    "featured": false,
+    "image": null
+  },
+  {
+    "slug": "mk-flexistone-sandstone",
+    "name": "MK FlexiStone Sandstone",
+    "category": "flexible-stone",
+    "summary": "A real sandstone surface on a flexible backing — wrap it around anything.",
+    "description": "Ultra-thin stone veneer made from natural stone particles bonded to a flexible mesh. Ideal for curved walls, columns, and exterior facades without heavy structural support.",
+    "features": ["Real stone particles", "Bends around curves", "Up to 90% lighter than slabs", "Indoor and outdoor use"],
+    "specs": { "Size": "1200mm x 600mm x 3mm", "Material": "Natural stone particles on flexible mesh", "Weight": "~3 kg per sheet", "Application": "Interior and exterior walls" },
+    "colors": [
+      { "name": "Desert Sand", "hex": "#c2a984" },
+      { "name": "Slate Grey", "hex": "#5c5c58" },
+      { "name": "Travertine", "hex": "#d6cdbd" }
+    ],
+    "tags": ["stone", "flexible", "veneer"],
+    "featured": true,
+    "image": null
+  },
+  {
+    "slug": "mk-flexistone-rammed-earth",
+    "name": "MK FlexiStone Rammed Earth",
+    "category": "flexible-stone",
+    "summary": "Layered rammed-earth texture for warm, organic feature walls.",
+    "description": "Capture the layered look of rammed earth walls in a lightweight, flexible sheet. Perfect for hospitality and resort interiors.",
+    "features": ["Layered earth texture", "Lightweight and flexible", "Easy adhesive install", "Indoor and outdoor use"],
+    "specs": { "Size": "1200mm x 600mm x 3mm", "Material": "Natural stone particles on flexible mesh", "Weight": "~3 kg per sheet", "Application": "Feature walls" },
+    "colors": [
+      { "name": "Terracotta", "hex": "#a8674a" },
+      { "name": "Clay", "hex": "#c4a088" }
+    ],
+    "tags": ["stone", "rammed earth", "feature wall"],
+    "featured": false,
+    "image": null
+  }
+]
