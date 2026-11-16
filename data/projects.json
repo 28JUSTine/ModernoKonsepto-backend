@@ -5,8 +5,8 @@
     "location": "BGC, Taguig",
     "sector": "Residential",
     "year": 2025,
-    "summary": "A fluted teak feature wall and light oak SPC flooring turned a plain condo unit into a warm, modern living space.",
-    "products": ["mk-fluted-wpc-panel", "mk-premium-spc-flooring"],
+    "summary": "A half-round fluted feature wall and SPC flooring turned a plain condo unit into a warm, modern living space.",
+    "products": ["wpc-fluted-half-round", "spc-flooring-ercm"],
     "swatch": ["#b07a52", "#c9b79c", "#e8e1d6"],
     "image": null
   },
@@ -16,9 +16,9 @@
     "location": "Makati City",
     "sector": "Commercial",
     "year": 2025,
-    "summary": "Timber tube baffles hide ductwork and soften acoustics across a 600 sqm open-plan office.",
-    "products": ["mk-timber-tube-baffle"],
-    "swatch": ["#e0c097", "#8e8a84", "#f2f0ec"],
+    "summary": "V-groove PVC ceiling panels finish a 600 sqm open-plan office with a warm wood look and fewer joints.",
+    "products": ["pvc-ceiling-v-groove-ercm"],
+    "swatch": ["#c47a3a", "#e6d3a1", "#f2f0ec"],
     "image": null
   },
   {
@@ -27,8 +27,8 @@
     "location": "Nasugbu, Batangas",
     "sector": "Hospitality",
     "year": 2024,
-    "summary": "Slip-resistant composite decking around an infinity pool, built to handle sun, salt air, and heavy foot traffic.",
-    "products": ["mk-outdoor-wpc-decking"],
+    "summary": "Outdoor composite decking around an infinity pool, built to handle sun, salt air, and heavy foot traffic.",
+    "products": ["outdoor-decking"],
     "swatch": ["#9b6a45", "#4a3b2f", "#7fb3c8"],
     "image": null
   },
@@ -38,9 +38,9 @@
     "location": "Quezon City",
     "sector": "Commercial",
     "year": 2024,
-    "summary": "A curved counter in FlexiBoard MDF paired with a rammed-earth FlexiStone wall for an organic, earthy cafe.",
-    "products": ["mk-flexiboard-mdf", "mk-flexistone-rammed-earth"],
-    "swatch": ["#a8674a", "#c4a088", "#efe6da"],
+    "summary": "A curved Flexiboard counter paired with a textured Flexistone wall for an organic, earthy cafe.",
+    "products": ["mdf-flexiboard", "flexistone-fs08"],
+    "swatch": ["#c4a574", "#c4a088", "#efe6da"],
     "image": null
   },
   {
@@ -49,8 +49,8 @@
     "location": "Cebu City",
     "sector": "Residential",
     "year": 2023,
-    "summary": "Outdoor WPC cladding and sandstone FlexiStone columns give a modern tropical villa a low-maintenance exterior.",
-    "products": ["mk-outdoor-wpc-cladding", "mk-flexistone-sandstone"],
+    "summary": "Outdoor fluted wall panels and Flexistone give a modern tropical villa a low-maintenance exterior.",
+    "products": ["outdoor-fluted-panel", "flexistone-fs03"],
     "swatch": ["#8a4b34", "#c2a984", "#5c5c58"],
     "image": null
   },
@@ -60,8 +60,8 @@
     "location": "Pasig City",
     "sector": "Commercial",
     "year": 2023,
-    "summary": "Carrara PVC marble sheets and herringbone SPC floors create a clean, upscale first impression.",
-    "products": ["mk-pvc-marble-sheet", "mk-herringbone-spc"],
+    "summary": "High-gloss marble UV boards and SPC floors create a clean, upscale first impression.",
+    "products": ["uv-board-01", "spc-flooring-mbz"],
     "swatch": ["#e7e2da", "#c49a6c", "#ffffff"],
     "image": null
   }

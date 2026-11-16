@@ -17,25 +17,25 @@
   "catalog_url": null,
   "hero_slides": [
     {
-      "eyebrow": "Indoor WPC Panels",
+      "eyebrow": "Fluted Panels",
       "title": "Fluted Walls, Effortless Warmth",
-      "subtitle": "Water-resistant, termite-proof wall panels that install in a day.",
-      "cta": { "label": "Explore WPC Panels", "to": "/products?category=indoor-wpc" },
-      "swatch": ["#8b5a3c", "#b07a52", "#d4a373"]
+      "subtitle": "Indoor WPC and PVC fluted panels in half-round, groove, curtain, and wafer profiles.",
+      "cta": { "label": "Explore Fluted Panels", "to": "/products?category=fluted-panel" },
+      "swatch": ["#5c3317", "#c4a574", "#f4f1ea"]
     },
     {
       "eyebrow": "SPC Flooring",
       "title": "Floors Built for Everyday Life",
-      "subtitle": "Rigid-core, 100% waterproof flooring with a real-wood look.",
+      "subtitle": "Click-lock SPC flooring with a 4mm core and 1mm IXPE foam backing.",
       "cta": { "label": "See Flooring", "to": "/products?category=spc-flooring" },
-      "swatch": ["#6b5844", "#9c8468", "#c9b79c"]
+      "swatch": ["#c4a574", "#5c4030", "#8a8f93"]
     },
     {
-      "eyebrow": "Flexible Stone",
+      "eyebrow": "Flexistone",
       "title": "The Look of Stone, Without the Weight",
-      "subtitle": "Bendable stone veneer for curved walls, columns, and facades.",
-      "cta": { "label": "Discover FlexiStone", "to": "/products?category=flexible-stone" },
-      "swatch": ["#5c5c58", "#8d8a83", "#c2beb5"]
+      "subtitle": "Flexible stone panels for walls, in grooved, slate, and stacked textures.",
+      "cta": { "label": "Discover Flexistone", "to": "/products?category=pu-flexistone" },
+      "swatch": ["#d9d4c8", "#8d8a83", "#f4f1ea"]
     }
   ],
   "about": {
