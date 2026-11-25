@@ -100,7 +100,8 @@ storage/               Created automatically, git-ignored
 | GET | `/api/categories` | Product categories with product counts |
 | GET | `/api/categories/{slug}` | A single category |
 | GET | `/api/products` | Products; optional `?category=`, `?q=` (search), `?featured=true` |
-| GET | `/api/products/{slug}` | A single product plus related products |
+| GET | `/api/products/{slug}` | A single product plus related products. Includes `selling_price`. |
+| GET | `/api/delivery-fees` | Municipality delivery fees. Login required. |
 | GET | `/api/projects` | Portfolio projects; optional `?sector=` |
 | GET | `/api/stores` | Store locations |
 | POST | `/api/quotations` | Quotation request (multipart form, optional `attachment` file) |

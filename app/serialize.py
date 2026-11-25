@@ -1,6 +1,7 @@
 """Turn database rows into the JSON the website already expects.
 
-Public product objects deliberately leave out `cost` and stock quantity.
+Public product objects include the selling price, which is the number in the
+price label. They leave out cost and stock quantity.
 """
 
 from decimal import Decimal
@@ -36,6 +37,7 @@ def public_material(material: Material) -> dict:
         "features": material.features or [],
         "specs": material.specs or {},
         "price": material.price_label,
+        "selling_price": money(material.selling_price),
         "colors": material.colors or [],
         "tags": material.tags or [],
         "featured": material.featured,

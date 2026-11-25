@@ -1,12 +1,17 @@
-"""Public catalog. These responses match the old JSON shape and never include cost or stock."""
+"""Public catalog.
+
+Product responses keep the old JSON shape, plus the selling price used for a
+quantity estimate. They never include cost or stock. Delivery fees require login.
+"""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, Material
-from ..serialize import public_category, public_material
+from ..models import Category, DeliveryFee, Material
+from ..security import require_user
+from ..serialize import money, public_category, public_material
 from ..storage import load_data
 
 router = APIRouter(prefix="/api", tags=["catalog"])
@@ -96,3 +101,10 @@ def list_projects(sector: str | None = None):
 @router.get("/stores")
 def list_stores():
     return load_data("stores")
+
+
+@router.get("/delivery-fees")
+def list_delivery_fees(db: Session = Depends(get_db), _user=Depends(require_user)):
+    """Municipality rates for a logged-in shopper. Guests are asked to log in."""
+    rows = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
+    return [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in rows]
