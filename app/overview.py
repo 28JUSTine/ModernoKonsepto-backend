@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, User
+from .models import Material, PageName, PaymentMode, User
 from .ordering import list_orders, order_total
 from .reports import sold_on
 from .serialize import money
@@ -35,11 +35,14 @@ def build_overview(db: Session, today: date | None = None) -> dict:
     page_counts = Counter()
     payment_counts = Counter()
     sales_total = 0
+    sales_today = 0
 
     for order in orders:
         sold = sold_on(order.created_at)
         amount = money(order_total(order)) or 0
         sales_total += amount
+        if sold == today:
+            sales_today += amount
         bucket = by_month.get((sold.year, sold.month))
         if bucket is not None:
             bucket["total"] = round(bucket["total"] + amount, 2)
@@ -50,9 +53,8 @@ def build_overview(db: Session, today: date | None = None) -> dict:
     return {
         "accounts": role_counts(db),
         "material_count": count_rows(db, Material),
-        "category_count": count_rows(db, Category),
-        "delivery_fee_count": count_rows(db, DeliveryFee),
         "order_count": len(orders),
+        "sales_today": round(sales_today, 2),
         "sales_total": round(sales_total, 2),
         "sales_by_month": [
             {"label": f"{MONTH_LABELS[month - 1]} {year}", "total": bucket["total"], "orders": bucket["orders"]}
@@ -60,7 +62,6 @@ def build_overview(db: Session, today: date | None = None) -> dict:
         ],
         "orders_by_page": labeled_counts(db, PageName, page_counts, empty_label="Not assigned"),
         "orders_by_payment": labeled_counts(db, PaymentMode, payment_counts, empty_label=None),
-        "materials_by_category": materials_by_category(db),
     }
 
 
@@ -87,10 +88,3 @@ def labeled_counts(db: Session, model, counts: Counter, empty_label: str | None)
         rows.append({"label": empty_label, "orders": missing})
     return rows
 
-
-def materials_by_category(db: Session) -> list[dict]:
-    categories = db.scalars(select(Category).order_by(Category.sort_order, Category.id)).all()
-    counts = dict(
-        db.execute(select(Material.category_id, func.count()).group_by(Material.category_id)).all()
-    )
-    return [{"label": category.name, "count": counts.get(category.id, 0)} for category in categories]
