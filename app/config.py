@@ -8,8 +8,8 @@ SUBMISSIONS_DIR = STORAGE_DIR / "submissions"
 UPLOADS_DIR = STORAGE_DIR / "uploads"
 MEDIA_DIR = DATA_DIR / "media"
 DB_PATH = DATA_DIR / "app.db"
-# SQLite file created by the migration. It is git-ignored; deleting it and
-# restarting the API rebuilds the tables and seeds them again.
+# SQLite file created by the migration. It is git-ignored. The catalog rows
+# live here; they are not copied from a JSON file on startup.
 DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
 
 # Local starter admin. Change ADMIN_PASSWORD before this is used anywhere public.

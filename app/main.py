@@ -13,7 +13,7 @@ from .seed import seed
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Create any missing tables, then copy the catalog JSON in if the database is empty.
+    # Create any missing tables, then add the lookup lists if they are empty.
     run_migrations()
     with SessionLocal() as db:
         seed(db)
