@@ -4,3 +4,4 @@ python-multipart>=0.0.12
 pydantic[email]>=2.9
 sqlalchemy>=2.0
 alembic>=1.13
+fpdf2>=2.7

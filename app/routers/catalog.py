@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, Material
+from ..models import Category, DeliveryFee, DeliveryMode, Material, PaymentMode
 from ..security import require_user
 from ..serialize import money, public_category, public_material
 from ..storage import load_data
@@ -108,3 +108,17 @@ def list_delivery_fees(db: Session = Depends(get_db), _user=Depends(require_user
     """Municipality rates for a logged-in shopper. Guests are asked to log in."""
     rows = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
     return [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in rows]
+
+
+@router.get("/payment-modes")
+def list_shop_payment_modes(db: Session = Depends(get_db), _user=Depends(require_user)):
+    """Active payment methods a logged-in shopper can choose. Guests are asked to log in."""
+    rows = db.scalars(select(PaymentMode).where(PaymentMode.active.is_(True)).order_by(PaymentMode.sort_order)).all()
+    return [{"id": row.id, "name": row.name, "details": row.details} for row in rows]
+
+
+@router.get("/delivery-modes")
+def list_shop_delivery_modes(db: Session = Depends(get_db), _user=Depends(require_user)):
+    """Delivery choices for a logged-in shopper. Guests are asked to log in."""
+    rows = db.scalars(select(DeliveryMode).order_by(DeliveryMode.sort_order)).all()
+    return [{"id": row.id, "name": row.name} for row in rows]

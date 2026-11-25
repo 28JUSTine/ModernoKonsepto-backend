@@ -102,6 +102,14 @@ storage/               Created automatically, git-ignored
 | GET | `/api/products` | Products; optional `?category=`, `?q=` (search), `?featured=true` |
 | GET | `/api/products/{slug}` | A single product plus related products. Includes `selling_price`. |
 | GET | `/api/delivery-fees` | Municipality delivery fees. Login required. |
+| GET | `/api/payment-modes` | Active payment methods. Login required. |
+| GET | `/api/delivery-modes` | Delivery choices. Login required. |
+| GET, POST | `/api/orders` | The logged-in buyer's orders. Buyers place an order from a product page. |
+| GET | `/api/orders/{id}/delivery-receipt.pdf` | That buyer's delivery receipt. |
+| GET, POST, PUT | `/api/admin/orders` | Admin sales orders. Includes the page name. Buyers get 403. |
+| GET | `/api/admin/orders/{id}/delivery-receipt.pdf` | Delivery receipt PDF. Includes the page name. |
+| GET | `/api/admin/orders/{id}/purchase-order.pdf` | Supplier purchase order: materials and quantities only. |
+| GET | `/api/admin/buyers` | Buyer accounts for the sales order form. |
 | GET | `/api/projects` | Portfolio projects; optional `?sector=` |
 | GET | `/api/stores` | Store locations |
 | POST | `/api/quotations` | Quotation request (multipart form, optional `attachment` file) |
