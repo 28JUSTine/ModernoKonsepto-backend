@@ -110,6 +110,10 @@ storage/               Created automatically, git-ignored
 | GET | `/api/admin/orders/{id}/delivery-receipt.pdf` | Delivery receipt PDF. Includes the page name. |
 | GET | `/api/admin/orders/{id}/purchase-order.pdf` | Supplier purchase order: materials and quantities only. |
 | GET | `/api/admin/buyers` | Buyer accounts for the sales order form. |
+| GET | `/api/admin/reports/sales` | Sales report. Optional filters: `date_from`, `date_to`, `year`, `month`, `seller`, `page_name`, `payment_mode`. |
+| GET | `/api/admin/reports/accounting` | Accounting report. Same filters, plus cost and margin. |
+| GET | `/api/admin/reports/{sales or accounting}/excel` | Download that report as Excel. |
+| GET | `/api/admin/reports/{sales or accounting}/pdf` | Download that report as PDF. |
 | GET | `/api/projects` | Portfolio projects; optional `?sector=` |
 | GET | `/api/stores` | Store locations |
 | POST | `/api/quotations` | Quotation request (multipart form, optional `attachment` file) |
