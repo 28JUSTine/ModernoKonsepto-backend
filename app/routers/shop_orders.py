@@ -1,7 +1,6 @@
 """Orders a logged-in buyer places from a product page.
 
-The buyer chooses the material, quantity, payment mode, delivery mode, and municipality.
-The seller chooses the page name later, from the admin form.
+The buyer chooses the material, quantity, page, payment mode, delivery mode, and municipality.
 """
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,6 +18,7 @@ from ..ordering import (
     material_by_slug,
     order_payload,
     require_delivery_mode,
+    require_page_name,
     require_payment_mode,
 )
 from ..security import require_user
@@ -30,6 +30,7 @@ class BuyerOrderWrite(BaseModel):
     material_slug: str = Field(min_length=1, max_length=180)
     quantity: int = Field(ge=1)
     municipality: str = Field(default="", max_length=120)
+    page_name_id: int
     payment_mode_id: int
     delivery_mode_id: int
 
@@ -59,13 +60,14 @@ def place_order(form: BuyerOrderWrite, db: Session = Depends(get_db), user: User
     if user.role != "buyer":
         raise HTTPException(status_code=422, detail="Use a buyer account to place an order. Admins record sales from the admin form.")
     material = material_by_slug(db, form.material_slug.strip())
+    page = require_page_name(db, form.page_name_id)
     payment = require_payment_mode(db, form.payment_mode_id)
     delivery = require_delivery_mode(db, form.delivery_mode_id)
     order = create_order(
         db,
         buyer=user,
         seller=None,
-        page=None,
+        page=page,
         payment=payment,
         delivery=delivery,
         municipality=form.municipality,

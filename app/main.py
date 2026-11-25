@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import ALLOWED_ORIGINS, MEDIA_DIR
 from .database import SessionLocal
 from .migrate import run_migrations
-from .routers import admin, admin_orders, admin_reports, auth, catalog, shop_orders, submissions
+from .routers import admin, admin_accounts, admin_orders, admin_reports, admin_setup, auth, catalog, shop_orders, submissions
 from .seed import seed
 
 
@@ -37,6 +37,8 @@ app.include_router(shop_orders.router)
 app.include_router(admin.router)
 app.include_router(admin_orders.router)
 app.include_router(admin_reports.router)
+app.include_router(admin_accounts.router)
+app.include_router(admin_setup.router)
 
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")

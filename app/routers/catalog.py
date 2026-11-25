@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, DeliveryMode, Material, PaymentMode
+from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode
 from ..security import require_user
 from ..serialize import money, public_category, public_material
 from ..storage import load_data
@@ -108,6 +108,13 @@ def list_delivery_fees(db: Session = Depends(get_db), _user=Depends(require_user
     """Municipality rates for a logged-in shopper. Guests are asked to log in."""
     rows = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
     return [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in rows]
+
+
+@router.get("/page-names")
+def list_shop_page_names(db: Session = Depends(get_db), _user=Depends(require_user)):
+    """Pages a logged-in shopper can assign an order to. Guests are asked to log in."""
+    rows = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
+    return [{"id": row.id, "name": row.name} for row in rows]
 
 
 @router.get("/payment-modes")
