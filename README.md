@@ -79,12 +79,11 @@ app/
   routers/
     catalog.py         Read-only content endpoints
     submissions.py     Form submission endpoints
-data/                  Site content: edit these to change what the website shows
+data/                  Site content that is still read from files
   site.json            Company info, contact numbers, hero slides, features, partner section
-  categories.json      Product categories
-  products.json        Products (specs, colors, features)
   projects.json        Portfolio projects
   stores.json          Store / branch locations
+  app.db               Categories, materials, accounts, and orders. Not committed.
   media/               Images served at /media/<filename>
 storage/               Created automatically, git-ignored
   submissions/         quotations.json, partnerships.json
@@ -134,7 +133,7 @@ storage/               Created automatically, git-ignored
 
 ## Editing content
 
-- **Materials:** edit them in the website admin at `/admin/materials`. `data/products.json` is only the seed used when the database is first created.
+- **Materials and categories:** edit them in the website admin. They are stored in `data/app.db`.
 - **Text, stores, projects:** edit the matching file in `data/`. Keep the JSON valid; a missing comma will break that endpoint.
 - **Images:** put the file in `data/media/` and set the item's `"image"` field to `"/media/your-file.jpg"`. Items with `"image": null` show a color-swatch placeholder built from their `swatch` or `colors` values.
 - **Form submissions:** saved to `storage/submissions/quotations.json` and `storage/submissions/partnerships.json`. Attachments go to `storage/uploads/`.
