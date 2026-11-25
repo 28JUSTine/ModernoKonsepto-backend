@@ -1,21 +1,39 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .config import ALLOWED_ORIGINS, MEDIA_DIR
-from .routers import catalog, submissions
+from .database import SessionLocal
+from .migrate import run_migrations
+from .routers import admin, auth, catalog, submissions
+from .seed import seed
 
-app = FastAPI(title="Moderno Konsepto API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Create any missing tables, then copy the catalog JSON in if the database is empty.
+    run_migrations()
+    with SessionLocal() as db:
+        seed(db)
+    yield
+
+
+app = FastAPI(title="Moderno Konsepto API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
 app.include_router(catalog.router)
 app.include_router(submissions.router)
+app.include_router(auth.router)
+app.include_router(admin.router)
 
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")

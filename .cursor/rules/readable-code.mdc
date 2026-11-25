@@ -1,0 +1,14 @@
+---
+description: Write code other programmers can read on a first pass
+alwaysApply: true
+---
+
+# Readable code
+
+Other programmers will work in this project. Write code they can follow without a guided tour.
+
+- Use names that say what the thing is.
+- Keep each function on one job.
+- Prefer a few clear lines over a compact one-liner.
+- Add a short comment only where the reason is not obvious, in everyday language.
+- Do not hide imports inside functions, pack several ideas into one expression, or add extra layers for a simple step.

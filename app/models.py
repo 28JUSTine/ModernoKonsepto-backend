@@ -1,0 +1,175 @@
+"""Database tables for accounts, the catalog, and sales.
+
+The public catalog still shows the same product fields as before.
+`cost` and stock quantity stay on the material and are only returned
+from admin routes.
+"""
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # "admin" can see costs, fees setup, and sales. "buyer" cannot.
+    role: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    phone: Mapped[str] = mapped_column(String(30))
+    birth_date: Mapped[date] = mapped_column(Date)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    sessions: Mapped[list["SessionToken"]] = relationship(back_populates="user")
+
+
+class SessionToken(Base):
+    """Random login token. The raw token lives in an httpOnly cookie; only its hash is stored."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    short_name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(Text, default="")
+    swatch: Mapped[list] = mapped_column(JSON, default=list)
+    image: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    materials: Mapped[list["Material"]] = relationship(back_populates="category")
+
+
+class Material(Base):
+    """A catalog item. `price_label` is the text buyers already see, such as '₱631.35 / panel'."""
+
+    __tablename__ = "materials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(160), unique=True)
+    name: Mapped[str] = mapped_column(String(160))
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    features: Mapped[list] = mapped_column(JSON, default=list)
+    specs: Mapped[dict] = mapped_column(JSON, default=dict)
+    price_label: Mapped[str] = mapped_column(String(160))
+    selling_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # What the item costs the business. Never included in public product responses.
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    stock_quantity: Mapped[int | None] = mapped_column(nullable=True)
+    colors: Mapped[list] = mapped_column(JSON, default=list)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    featured: Mapped[bool] = mapped_column(Boolean, default=False)
+    image: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    category: Mapped[Category] = relationship(back_populates="materials")
+
+
+class DeliveryFee(Base):
+    """Fee for one municipality. Starts empty; admins add rates when they have them."""
+
+    __tablename__ = "delivery_fees"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    municipality: Mapped[str] = mapped_column(String(120), unique=True)
+    fee: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PaymentMode(Base):
+    __tablename__ = "payment_modes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    # Placeholder instructions until the real GCash, bank, or card details are pasted in.
+    details: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class PageName(Base):
+    """Which shop page a sale is credited to: Inno Woods, Ayos Bahay, Moderno, or Luxe Ceiling."""
+
+    __tablename__ = "page_names"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class DeliveryMode(Base):
+    __tablename__ = "delivery_modes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class SalesOrder(Base):
+    """A sale. The form that creates these rows is the next phase; the table is ready now."""
+
+    __tablename__ = "sales_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(40), unique=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    page_name_id: Mapped[int] = mapped_column(ForeignKey("page_names.id"))
+    payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
+    delivery_mode_id: Mapped[int] = mapped_column(ForeignKey("delivery_modes.id"))
+    municipality: Mapped[str] = mapped_column(String(120), default="")
+    delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(30), default="new")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    buyer: Mapped[User] = relationship(foreign_keys=[buyer_id])
+    seller: Mapped[User | None] = relationship(foreign_keys=[seller_id])
+    page_name: Mapped[PageName] = relationship()
+    payment_mode: Mapped[PaymentMode] = relationship()
+    delivery_mode: Mapped[DeliveryMode] = relationship()
+    items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
+
+
+class SalesOrderItem(Base):
+    __tablename__ = "sales_order_items"
+    __table_args__ = (UniqueConstraint("sales_order_id", "material_id", name="uq_order_material"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sales_order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+    quantity: Mapped[int] = mapped_column()
+    # Selling price copied onto the line so later price edits do not rewrite old orders.
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+    order: Mapped[SalesOrder] = relationship(back_populates="items")
+    material: Mapped[Material] = relationship()
