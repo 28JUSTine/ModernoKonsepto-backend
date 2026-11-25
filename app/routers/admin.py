@@ -1,0 +1,239 @@
+"""Admin-only routes. Every handler depends on require_admin, so a buyer token is rejected."""
+
+import re
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from ..database import get_db
+from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrder, SalesOrderItem, User
+from ..security import require_admin
+from ..serialize import admin_material, money
+
+router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+
+
+class MaterialWrite(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    category_slug: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=400)
+    description: str = Field(default="", max_length=4000)
+    price: str = Field(min_length=1, max_length=160)
+    selling_price: Decimal = Field(ge=0)
+    cost: Decimal | None = Field(default=None, ge=0)
+    stock_quantity: int | None = Field(default=None, ge=0)
+    featured: bool = False
+    image: str | None = Field(default=None, max_length=300)
+
+    def cleaned_image(self) -> str | None:
+        if not self.image:
+            return None
+        image = self.image.strip()
+        return image or None
+
+
+class DeliveryFeeWrite(BaseModel):
+    municipality: str = Field(min_length=2, max_length=120)
+    fee: Decimal = Field(ge=0)
+
+
+class PaymentModeWrite(BaseModel):
+    details: str = Field(min_length=1, max_length=1000)
+    active: bool = True
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "material"
+
+
+def _unique_slug(db: Session, name: str, ignore_id: int | None = None) -> str:
+    """Turn a name into a URL slug. If that slug is taken, append -2, -3, and so on."""
+    base = _slugify(name)
+    slug = base
+    number = 2
+    while True:
+        existing = db.scalar(select(Material).where(Material.slug == slug))
+        if not existing or existing.id == ignore_id:
+            return slug
+        slug = f"{base}-{number}"
+        number += 1
+
+
+def _category_id(db: Session, slug: str) -> int:
+    category = db.scalar(select(Category).where(Category.slug == slug))
+    if not category:
+        raise HTTPException(status_code=422, detail="Choose one of the existing categories.")
+    return category.id
+
+
+def _materials(db: Session):
+    query = (
+        select(Material)
+        .options(joinedload(Material.category))
+        .order_by(Material.sort_order, Material.id)
+    )
+    return db.scalars(query).unique().all()
+
+
+@router.get("/materials")
+def list_materials(db: Session = Depends(get_db)):
+    return [admin_material(row) for row in _materials(db)]
+
+
+@router.get("/materials/{material_id}")
+def get_material(material_id: int, db: Session = Depends(get_db)):
+    material = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material_id))
+    if not material:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    return admin_material(material)
+
+
+@router.post("/materials", status_code=201)
+def create_material(form: MaterialWrite, db: Session = Depends(get_db)):
+    next_order = db.scalar(select(func.max(Material.sort_order))) or 0
+    material = Material(
+        slug=_unique_slug(db, form.name),
+        name=form.name.strip(),
+        category_id=_category_id(db, form.category_slug),
+        summary=form.summary.strip(),
+        description=form.description.strip(),
+        features=[],
+        specs={},
+        price_label=form.price.strip(),
+        selling_price=form.selling_price,
+        cost=form.cost,
+        stock_quantity=form.stock_quantity,
+        colors=[],
+        tags=[],
+        featured=form.featured,
+        image=form.cleaned_image(),
+        sort_order=next_order + 1,
+    )
+    db.add(material)
+    db.commit()
+    saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
+    return admin_material(saved)
+
+
+@router.put("/materials/{material_id}")
+def update_material(material_id: int, form: MaterialWrite, db: Session = Depends(get_db)):
+    material = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material_id))
+    if not material:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    material.name = form.name.strip()
+    material.slug = _unique_slug(db, form.name, ignore_id=material.id)
+    material.category_id = _category_id(db, form.category_slug)
+    material.summary = form.summary.strip()
+    material.description = form.description.strip()
+    material.price_label = form.price.strip()
+    material.selling_price = form.selling_price
+    material.cost = form.cost
+    material.stock_quantity = form.stock_quantity
+    material.featured = form.featured
+    material.image = form.cleaned_image()
+    material.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
+    return admin_material(saved)
+
+
+@router.delete("/materials/{material_id}", status_code=204)
+def delete_material(material_id: int, db: Session = Depends(get_db)):
+    material = db.get(Material, material_id)
+    if not material:
+        raise HTTPException(status_code=404, detail="Material not found.")
+    used = db.scalar(select(func.count()).select_from(SalesOrderItem).where(SalesOrderItem.material_id == material.id))
+    if used:
+        raise HTTPException(status_code=409, detail="This material is already on a sales order, so it can't be deleted.")
+    db.delete(material)
+    db.commit()
+
+
+@router.get("/delivery-fees")
+def list_fees(db: Session = Depends(get_db)):
+    rows = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
+    return [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in rows]
+
+
+def _fee_name_taken(db: Session, municipality: str, ignore_id: int | None = None) -> bool:
+    rows = db.scalars(select(DeliveryFee)).all()
+    needle = municipality.casefold()
+    return any(row.municipality.casefold() == needle and row.id != ignore_id for row in rows)
+
+
+@router.post("/delivery-fees", status_code=201)
+def create_fee(form: DeliveryFeeWrite, db: Session = Depends(get_db)):
+    name = form.municipality.strip()
+    if _fee_name_taken(db, name):
+        raise HTTPException(status_code=409, detail="That municipality already has a fee.")
+    row = DeliveryFee(municipality=name, fee=form.fee)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "municipality": row.municipality, "fee": money(row.fee)}
+
+
+@router.put("/delivery-fees/{fee_id}")
+def update_fee(fee_id: int, form: DeliveryFeeWrite, db: Session = Depends(get_db)):
+    row = db.get(DeliveryFee, fee_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Delivery fee not found.")
+    name = form.municipality.strip()
+    if _fee_name_taken(db, name, ignore_id=row.id):
+        raise HTTPException(status_code=409, detail="That municipality already has a fee.")
+    row.municipality = name
+    row.fee = form.fee
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": row.id, "municipality": row.municipality, "fee": money(row.fee)}
+
+
+@router.delete("/delivery-fees/{fee_id}", status_code=204)
+def delete_fee(fee_id: int, db: Session = Depends(get_db)):
+    row = db.get(DeliveryFee, fee_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Delivery fee not found.")
+    db.delete(row)
+    db.commit()
+
+
+@router.get("/payment-modes")
+def list_payment_modes(db: Session = Depends(get_db)):
+    rows = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
+    return [{"id": row.id, "code": row.code, "name": row.name, "details": row.details, "active": row.active} for row in rows]
+
+
+@router.put("/payment-modes/{mode_id}")
+def update_payment_mode(mode_id: int, form: PaymentModeWrite, db: Session = Depends(get_db)):
+    row = db.get(PaymentMode, mode_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Payment mode not found.")
+    row.details = form.details.strip()
+    row.active = form.active
+    db.commit()
+    return {"id": row.id, "code": row.code, "name": row.name, "details": row.details, "active": row.active}
+
+
+@router.get("/page-names")
+def list_page_names(db: Session = Depends(get_db)):
+    rows = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
+    return [{"id": row.id, "slug": row.slug, "name": row.name} for row in rows]
+
+
+@router.get("/delivery-modes")
+def list_delivery_modes(db: Session = Depends(get_db)):
+    rows = db.scalars(select(DeliveryMode).order_by(DeliveryMode.sort_order)).all()
+    return [{"id": row.id, "name": row.name} for row in rows]
+
+
+@router.get("/orders")
+def list_orders(db: Session = Depends(get_db)):
+    # Empty until the sales order form in the next phase starts creating rows.
+    count = db.scalar(select(func.count()).select_from(SalesOrder)) or 0
+    buyers = db.scalar(select(func.count()).select_from(User).where(User.role == "buyer")) or 0
+    return {"order_count": count, "buyer_count": buyers}

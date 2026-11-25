@@ -4,7 +4,7 @@ Python API for the Moderno Konsepto website. It serves all site content (company
 
 The website UI lives in the companion repo, [`ModernoKonsepto-WebsitePrototype`](https://github.com/28JUSTine/ModernoKonsepto-WebsitePrototype). Run this backend first, then start the frontend.
 
-**Tech stack:** Python, [FastAPI](https://fastapi.tiangolo.com/), Uvicorn, Pydantic. Data is stored in JSON files for now, so no database setup is needed.
+**Tech stack:** Python, [FastAPI](https://fastapi.tiangolo.com/), Uvicorn, Pydantic, SQLite with SQLAlchemy and Alembic. Company info, projects, and stores still live in JSON files. Accounts, materials, delivery fees, payment modes, and sales orders live in the database.
 
 ## Requirements
 
@@ -53,7 +53,18 @@ The API is now running at <http://localhost:8000>. Leave this terminal open.
 - Health check: <http://localhost:8000/api/health>
 - Interactive API docs (try every endpoint in the browser): <http://localhost:8000/docs>
 
-`--reload` restarts the server automatically when you change Python code. Changes to the JSON files in `data/` show up on the next request, no restart needed.
+`--reload` restarts the server automatically when you change Python code. On startup the API runs database migrations and, if the database is empty, copies categories and materials out of the JSON files.
+
+The database file is `data/app.db`. It is not committed. Delete that file and restart the API to rebuild and reseed it.
+
+### Admin login
+
+A starter admin is created the first time the database is seeded:
+
+- Email: `admin@modernokonsepto.ph`
+- Password: `ModernoAdmin2026`
+
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before starting the server if you want different values. Change this password before the site is public. Buyer accounts are created from the website's Sign up page. Signup cannot create an admin.
 
 > Prefer activating the environment? Run `.\.venv\Scripts\Activate.ps1` (Windows) or `source .venv/bin/activate` (macOS/Linux), then use `uvicorn app.main:app --reload --port 8000`. If PowerShell blocks the activate script, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
@@ -94,10 +105,18 @@ storage/               Created automatically, git-ignored
 | GET | `/api/stores` | Store locations |
 | POST | `/api/quotations` | Quotation request (multipart form, optional `attachment` file) |
 | POST | `/api/partnerships` | Dealer application (JSON) |
+| POST | `/api/auth/signup` | Create a buyer account |
+| POST | `/api/auth/login` | Log in and set a session cookie |
+| POST | `/api/auth/logout` | End the session |
+| GET | `/api/auth/me` | The logged-in user, or 401 |
+| GET, POST, PUT, DELETE | `/api/admin/materials` | Admin material list and edits. Includes cost and quantity. Buyers get 403. |
+| GET, POST, PUT, DELETE | `/api/admin/delivery-fees` | Admin delivery rates by municipality |
+| GET, PUT | `/api/admin/payment-modes` | Payment methods and their mock instructions |
 
 ## Editing content
 
-- **Text, products, stores, projects:** edit the matching file in `data/`. Keep the JSON valid; a missing comma will break that endpoint.
+- **Materials:** edit them in the website admin at `/admin/materials`. `data/products.json` is only the seed used when the database is first created.
+- **Text, stores, projects:** edit the matching file in `data/`. Keep the JSON valid; a missing comma will break that endpoint.
 - **Images:** put the file in `data/media/` and set the item's `"image"` field to `"/media/your-file.jpg"`. Items with `"image": null` show a color-swatch placeholder built from their `swatch` or `colors` values.
 - **Form submissions:** saved to `storage/submissions/quotations.json` and `storage/submissions/partnerships.json`. Attachments go to `storage/uploads/`.
 

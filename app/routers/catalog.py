@@ -1,12 +1,25 @@
-from fastapi import APIRouter, HTTPException, Query
+"""Public catalog. These responses match the old JSON shape and never include cost or stock."""
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from ..database import get_db
+from ..models import Category, Material
+from ..serialize import public_category, public_material
 from ..storage import load_data
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
 
-def _category_map() -> dict:
-    return {c["slug"]: c for c in load_data("categories")}
+def _materials(db: Session) -> list[Material]:
+    return db.scalars(
+        select(Material).options(joinedload(Material.category)).order_by(Material.sort_order, Material.id)
+    ).unique().all()
+
+
+def _categories(db: Session) -> list[Category]:
+    return list(db.scalars(select(Category).order_by(Category.sort_order, Category.id)))
 
 
 @router.get("/site")
@@ -15,55 +28,59 @@ def get_site():
 
 
 @router.get("/categories")
-def list_categories():
-    products = load_data("products")
+def list_categories(db: Session = Depends(get_db)):
+    materials = _materials(db)
     return [
-        {**c, "product_count": sum(1 for p in products if p["category"] == c["slug"])}
-        for c in load_data("categories")
+        public_category(category, sum(1 for item in materials if item.category_id == category.id))
+        for category in _categories(db)
     ]
 
 
 @router.get("/categories/{slug}")
-def get_category(slug: str):
-    category = _category_map().get(slug)
+def get_category(slug: str, db: Session = Depends(get_db)):
+    category = db.scalar(select(Category).where(Category.slug == slug))
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
-    return category
+    count = sum(1 for item in _materials(db) if item.category_id == category.id)
+    return public_category(category, count)
 
 
 @router.get("/products")
 def list_products(
+    db: Session = Depends(get_db),
     category: str | None = None,
     q: str | None = Query(default=None, max_length=100),
     featured: bool | None = None,
 ):
-    products = load_data("products")
+    products = [public_material(item) for item in _materials(db)]
     if category:
-        products = [p for p in products if p["category"] == category]
+        products = [item for item in products if item["category"] == category]
     if featured is not None:
-        products = [p for p in products if p.get("featured", False) == featured]
+        products = [item for item in products if item["featured"] == featured]
     if q:
         needle = q.lower()
         products = [
-            p
-            for p in products
-            if needle in p["name"].lower()
-            or needle in p["summary"].lower()
-            or any(needle in tag.lower() for tag in p.get("tags", []))
+            item
+            for item in products
+            if needle in item["name"].lower()
+            or needle in item["summary"].lower()
+            or any(needle in tag.lower() for tag in item.get("tags", []))
         ]
     return products
 
 
 @router.get("/products/{slug}")
-def get_product(slug: str):
-    products = load_data("products")
-    product = next((p for p in products if p["slug"] == slug), None)
+def get_product(slug: str, db: Session = Depends(get_db)):
+    products = [public_material(item) for item in _materials(db)]
+    product = next((item for item in products if item["slug"] == slug), None)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    related = [p for p in products if p["category"] == product["category"] and p["slug"] != slug][:4]
+    category = db.scalar(select(Category).where(Category.slug == product["category"]))
+    related = [item for item in products if item["category"] == product["category"] and item["slug"] != slug][:4]
+    in_category = sum(1 for item in products if item["category"] == product["category"])
     return {
         **product,
-        "category_info": _category_map().get(product["category"]),
+        "category_info": public_category(category, in_category) if category else None,
         "related": related,
     }
 
@@ -72,7 +89,7 @@ def get_product(slug: str):
 def list_projects(sector: str | None = None):
     projects = load_data("projects")
     if sector:
-        projects = [p for p in projects if p["sector"].lower() == sector.lower()]
+        projects = [project for project in projects if project["sector"].lower() == sector.lower()]
     return projects
 
 
