@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrder, SalesOrderItem, User
+from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrderItem
 from ..security import require_admin
 from ..serialize import admin_material, money
 
@@ -229,11 +229,3 @@ def list_page_names(db: Session = Depends(get_db)):
 def list_delivery_modes(db: Session = Depends(get_db)):
     rows = db.scalars(select(DeliveryMode).order_by(DeliveryMode.sort_order)).all()
     return [{"id": row.id, "name": row.name} for row in rows]
-
-
-@router.get("/orders")
-def list_orders(db: Session = Depends(get_db)):
-    # Empty until the sales order form in the next phase starts creating rows.
-    count = db.scalar(select(func.count()).select_from(SalesOrder)) or 0
-    buyers = db.scalar(select(func.count()).select_from(User).where(User.role == "buyer")) or 0
-    return {"order_count": count, "buyer_count": buyers}

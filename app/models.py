@@ -134,7 +134,7 @@ class DeliveryMode(Base):
 
 
 class SalesOrder(Base):
-    """A sale. The form that creates these rows is the next phase; the table is ready now."""
+    """A sale. The seller assigns the page name. A buyer can place the order before that page is chosen."""
 
     __tablename__ = "sales_orders"
 
@@ -142,7 +142,7 @@ class SalesOrder(Base):
     order_number: Mapped[str] = mapped_column(String(40), unique=True)
     buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
-    page_name_id: Mapped[int] = mapped_column(ForeignKey("page_names.id"))
+    page_name_id: Mapped[int | None] = mapped_column(ForeignKey("page_names.id"), nullable=True)
     payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
     delivery_mode_id: Mapped[int] = mapped_column(ForeignKey("delivery_modes.id"))
     municipality: Mapped[str] = mapped_column(String(120), default="")
@@ -154,7 +154,7 @@ class SalesOrder(Base):
 
     buyer: Mapped[User] = relationship(foreign_keys=[buyer_id])
     seller: Mapped[User | None] = relationship(foreign_keys=[seller_id])
-    page_name: Mapped[PageName] = relationship()
+    page_name: Mapped[PageName | None] = relationship()
     payment_mode: Mapped[PaymentMode] = relationship()
     delivery_mode: Mapped[DeliveryMode] = relationship()
     items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
