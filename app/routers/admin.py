@@ -10,7 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrderItem
+from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrder, SalesOrderItem
+from ..overview import build_overview
 from ..security import require_admin
 from ..serialize import admin_material, money
 
@@ -42,6 +43,7 @@ class DeliveryFeeWrite(BaseModel):
 
 
 class PaymentModeWrite(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
     details: str = Field(min_length=1, max_length=1000)
     active: bool = True
 
@@ -202,10 +204,53 @@ def delete_fee(fee_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
+def payment_payload(row: PaymentMode) -> dict:
+    return {"id": row.id, "code": row.code, "name": row.name, "details": row.details, "active": row.active}
+
+
+def payment_name_taken(db: Session, name: str, ignore_id: int | None = None) -> bool:
+    rows = db.scalars(select(PaymentMode)).all()
+    needle = name.casefold()
+    return any(row.name.casefold() == needle and row.id != ignore_id for row in rows)
+
+
+def payment_code(db: Session, name: str) -> str:
+    base = _slugify(name).replace("-", "_") or "payment"
+    code = base
+    number = 2
+    while db.scalar(select(PaymentMode).where(PaymentMode.code == code)):
+        code = f"{base}_{number}"
+        number += 1
+    return code
+
+
+@router.get("/overview")
+def overview(db: Session = Depends(get_db)):
+    return build_overview(db)
+
+
 @router.get("/payment-modes")
 def list_payment_modes(db: Session = Depends(get_db)):
     rows = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
-    return [{"id": row.id, "code": row.code, "name": row.name, "details": row.details, "active": row.active} for row in rows]
+    return [payment_payload(row) for row in rows]
+
+
+@router.post("/payment-modes", status_code=201)
+def create_payment_mode(form: PaymentModeWrite, db: Session = Depends(get_db)):
+    name = form.name.strip()
+    if payment_name_taken(db, name):
+        raise HTTPException(status_code=409, detail="That payment mode already exists.")
+    row = PaymentMode(
+        code=payment_code(db, name),
+        name=name,
+        details=form.details.strip(),
+        active=form.active,
+        sort_order=(db.scalar(select(func.max(PaymentMode.sort_order))) or 0) + 1,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return payment_payload(row)
 
 
 @router.put("/payment-modes/{mode_id}")
@@ -213,10 +258,29 @@ def update_payment_mode(mode_id: int, form: PaymentModeWrite, db: Session = Depe
     row = db.get(PaymentMode, mode_id)
     if not row:
         raise HTTPException(status_code=404, detail="Payment mode not found.")
+    name = form.name.strip()
+    if payment_name_taken(db, name, ignore_id=row.id):
+        raise HTTPException(status_code=409, detail="That payment mode already exists.")
+    row.name = name
     row.details = form.details.strip()
     row.active = form.active
     db.commit()
-    return {"id": row.id, "code": row.code, "name": row.name, "details": row.details, "active": row.active}
+    return payment_payload(row)
+
+
+@router.delete("/payment-modes/{mode_id}", status_code=204)
+def delete_payment_mode(mode_id: int, db: Session = Depends(get_db)):
+    row = db.get(PaymentMode, mode_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Payment mode not found.")
+    count = db.scalar(select(func.count()).select_from(PaymentMode)) or 0
+    if count <= 1:
+        raise HTTPException(status_code=409, detail="Keep at least one payment mode.")
+    used = db.scalar(select(func.count()).select_from(SalesOrder).where(SalesOrder.payment_mode_id == row.id)) or 0
+    if used:
+        raise HTTPException(status_code=409, detail="This payment mode is on a sales order, so it can't be deleted.")
+    db.delete(row)
+    db.commit()
 
 
 @router.get("/page-names")
