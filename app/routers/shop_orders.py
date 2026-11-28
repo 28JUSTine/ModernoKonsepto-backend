@@ -1,6 +1,7 @@
-"""Orders a logged-in buyer places from a product page.
+"""Orders a logged-in buyer confirms from the cart.
 
-The buyer chooses the material, quantity, page, payment mode, delivery mode, and municipality.
+The cart already has the materials and quantities. This step records the
+customer name, address, and payment method.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,8 +18,6 @@ from ..ordering import (
     load_order,
     material_by_slug,
     order_payload,
-    require_delivery_mode,
-    require_page_name,
     require_payment_mode,
 )
 from ..security import require_user
@@ -26,13 +25,17 @@ from ..security import require_user
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 
-class BuyerOrderWrite(BaseModel):
+class BuyerOrderLine(BaseModel):
     material_slug: str = Field(min_length=1, max_length=180)
     quantity: int = Field(ge=1)
-    municipality: str = Field(default="", max_length=120)
-    page_name_id: int
+
+
+class BuyerOrderWrite(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=120)
+    address: str = Field(min_length=1, max_length=300)
     payment_mode_id: int
-    delivery_mode_id: int
+    notes: str = Field(default="", max_length=2000)
+    items: list[BuyerOrderLine] = Field(min_length=1, max_length=50)
 
 
 def own_order(db: Session, user: User, order_id: int):
@@ -59,20 +62,23 @@ def my_orders(db: Session = Depends(get_db), user: User = Depends(require_user))
 def place_order(form: BuyerOrderWrite, db: Session = Depends(get_db), user: User = Depends(require_user)):
     if user.role != "buyer":
         raise HTTPException(status_code=422, detail="Use a buyer account to place an order. Admins record sales from the admin form.")
-    material = material_by_slug(db, form.material_slug.strip())
-    page = require_page_name(db, form.page_name_id)
     payment = require_payment_mode(db, form.payment_mode_id)
-    delivery = require_delivery_mode(db, form.delivery_mode_id)
+    item_lines = []
+    for row in form.items:
+        material = material_by_slug(db, row.material_slug.strip())
+        item_lines.append((material.id, row.quantity))
     order = create_order(
         db,
         buyer=user,
         seller=None,
-        page=page,
+        page=None,
         payment=payment,
-        delivery=delivery,
-        municipality=form.municipality,
-        notes="",
-        item_lines=[(material.id, form.quantity)],
+        delivery=None,
+        municipality="",
+        notes=form.notes,
+        item_lines=item_lines,
+        customer_name=form.customer_name,
+        address=form.address,
     )
     return order_payload(order)
 
