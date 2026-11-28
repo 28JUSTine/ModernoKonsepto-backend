@@ -82,11 +82,12 @@ def download_excel(
     seller: str | None = None,
     page_name: str | None = None,
     payment_mode: str | None = None,
+    notes: str = Query(default="", max_length=400),
 ):
     report = load_report(db, kind, date_from, date_to, year, month, seller, page_name, payment_mode)
     filename = f"{kind}-report.xlsx"
     media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    return file_response(filename, excel_file(report), media_type)
+    return file_response(filename, excel_file(report, notes), media_type)
 
 
 @router.get("/reports/{kind}/pdf")
@@ -100,6 +101,7 @@ def download_pdf(
     seller: str | None = None,
     page_name: str | None = None,
     payment_mode: str | None = None,
+    notes: str = Query(default="", max_length=400),
 ):
     report = load_report(db, kind, date_from, date_to, year, month, seller, page_name, payment_mode)
-    return file_response(f"{kind}-report.pdf", pdf_file(report), "application/pdf")
+    return file_response(f"{kind}-report.pdf", pdf_file(report, notes), "application/pdf")

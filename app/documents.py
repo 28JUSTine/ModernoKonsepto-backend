@@ -9,30 +9,14 @@ from decimal import Decimal
 
 from fpdf import FPDF
 
+from .letterhead import LetterheadPDF, pdf_text
 from .models import SalesOrder
 from .ordering import goods_total, order_total
-
-
-def pdf_text(value) -> str:
-    return str(value).encode("latin-1", "replace").decode("latin-1")
 
 
 def pesos(amount) -> str:
     number = Decimal(amount).quantize(Decimal("0.01"))
     return f"PHP {number:,.2f}"
-
-
-def start_pdf(title: str) -> FPDF:
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.set_compression(False)
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, "Moderno Konsepto", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "B", 13)
-    pdf.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
-    return pdf
 
 
 def write_pair(pdf: FPDF, label: str, value: str) -> None:
@@ -42,8 +26,24 @@ def write_pair(pdf: FPDF, label: str, value: str) -> None:
     pdf.cell(0, 7, pdf_text(value), new_x="LMARGIN", new_y="NEXT")
 
 
-def delivery_receipt_pdf(order: SalesOrder) -> bytes:
-    pdf = start_pdf("Delivery Receipt")
+def notes_for_print(saved_notes: str, typed_notes: str | None) -> str:
+    if typed_notes is None:
+        return saved_notes
+    return typed_notes
+
+
+def page_on_order(order: SalesOrder) -> str | None:
+    if order.page_name is None:
+        return None
+    return order.page_name.name
+
+
+def delivery_receipt_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
+    pdf = LetterheadPDF(
+        "Delivery Receipt",
+        notes_for_print(order.notes, notes),
+        page_name=page_on_order(order),
+    )
     write_pair(pdf, "Order", order.order_number)
     write_pair(pdf, "Page", order.page_name.name if order.page_name else "Not assigned yet")
     write_pair(pdf, "Buyer", order.buyer.name)
@@ -54,7 +54,7 @@ def delivery_receipt_pdf(order: SalesOrder) -> bytes:
     write_pair(pdf, "Location", order.municipality or "-")
     pdf.ln(2)
     pdf.set_font("Helvetica", size=11)
-    pdf.multi_cell(0, 6, pdf_text(order.payment_mode.details))
+    pdf.multi_cell(0, 6, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
     pdf.set_font("Helvetica", "B", 10)
@@ -77,10 +77,20 @@ def delivery_receipt_pdf(order: SalesOrder) -> bytes:
     return bytes(pdf.output())
 
 
-def purchase_order_pdf(order: SalesOrder) -> bytes:
-    pdf = start_pdf("Purchase Order")
+def purchase_order_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
+    pdf = LetterheadPDF(
+        "Purchase Order",
+        notes_for_print(order.notes, notes),
+        page_name=page_on_order(order),
+    )
     pdf.set_font("Helvetica", size=11)
-    pdf.multi_cell(0, 6, "Materials and quantities to send to the supplier. This is not a customer receipt.")
+    pdf.multi_cell(
+        0,
+        6,
+        "Materials and quantities to send to the supplier. This is not a customer receipt.",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
     pdf.ln(2)
     write_pair(pdf, "Order", order.order_number)
     pdf.ln(3)
