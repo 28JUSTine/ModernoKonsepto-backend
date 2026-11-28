@@ -3,7 +3,7 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -118,14 +118,22 @@ def edit_sales_order(
 
 
 @router.get("/orders/{order_id}/delivery-receipt.pdf")
-def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
+def admin_delivery_receipt(
+    order_id: int,
+    db: Session = Depends(get_db),
+    notes: str | None = Query(default=None, max_length=400),
+):
     order = saved_order(db, order_id)
     filename = f"{order.order_number}-delivery-receipt.pdf"
-    return pdf_download(filename, delivery_receipt_pdf(order))
+    return pdf_download(filename, delivery_receipt_pdf(order, notes))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")
-def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
+def admin_purchase_order(
+    order_id: int,
+    db: Session = Depends(get_db),
+    notes: str | None = Query(default=None, max_length=400),
+):
     order = saved_order(db, order_id)
     filename = f"{order.order_number}-purchase-order.pdf"
-    return pdf_download(filename, purchase_order_pdf(order))
+    return pdf_download(filename, purchase_order_pdf(order, notes))

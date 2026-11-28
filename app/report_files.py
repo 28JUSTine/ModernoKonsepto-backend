@@ -4,8 +4,10 @@ from io import BytesIO
 
 from fpdf import FPDF
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image as SheetImage
 
-from .documents import pdf_text, pesos
+from .documents import pesos
+from .letterhead import COMPANY_LINES, TERMS, LetterheadPDF, brand_logo, clean_notes, pdf_text
 
 SALES_COLUMNS = [
     ("date", "Date"),
@@ -33,12 +35,45 @@ def columns_for(kind: str) -> list[tuple[str, str]]:
     return SALES_COLUMNS
 
 
-def excel_file(report: dict) -> bytes:
+def report_page(report: dict) -> str | None:
+    """The brand to print. A chosen page filter wins. Mixed pages have no single logo."""
+    label = report.get("page_label") or ""
+    if label and label != "Not assigned":
+        return label
+    names = set()
+    for row in report["rows"]:
+        name = row.get("page_name") or ""
+        if name and name != "Not assigned":
+            names.add(name)
+    if len(names) == 1:
+        return names.pop()
+    return None
+
+
+def add_brand_image(sheet, page_name: str | None) -> None:
+    logo = brand_logo(page_name)
+    if logo is None:
+        return
+    picture = SheetImage(str(logo))
+    scale = 72 / picture.height
+    picture.width = int(picture.width * scale)
+    picture.height = 72
+    sheet.add_image(picture, "A1")
+
+
+def excel_file(report: dict, notes: str = "") -> bytes:
     columns = columns_for(report["kind"])
     book = Workbook()
     sheet = book.active
     sheet.title = "Accounting" if report["kind"] == "accounting" else "Sales"
-    title = "Accounting report" if report["kind"] == "accounting" else "Sales report"
+    title = "Accounting Report" if report["kind"] == "accounting" else "Sales Report"
+    page_name = report_page(report)
+    if brand_logo(page_name) is not None:
+        for _ in range(4):
+            sheet.append([])
+        add_brand_image(sheet, page_name)
+    for line in COMPANY_LINES:
+        sheet.append([line])
     sheet.append([title])
     sheet.append([report["summary"]])
     if report.get("cost_note"):
@@ -56,6 +91,14 @@ def excel_file(report: dict) -> bytes:
     if report["kind"] == "accounting":
         sheet.append(["Cost of goods", totals["cost_total"]])
         sheet.append(["Margin", totals["margin"]])
+    sheet.append([])
+    sheet.append(["Prepared By", "Checked By", "Received By"])
+    sheet.append(["Terms & Conditions"])
+    for term in TERMS:
+        sheet.append([f"- {term}"])
+    printed = clean_notes(notes)
+    if printed:
+        sheet.append([f"Notes: {printed}"])
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
@@ -70,15 +113,10 @@ def cell_value(row: dict, key: str):
     return value
 
 
-def pdf_file(report: dict) -> bytes:
+def pdf_file(report: dict, notes: str = "") -> bytes:
     columns = columns_for(report["kind"])
-    pdf = FPDF(orientation="L")
-    pdf.set_auto_page_break(auto=True, margin=12)
-    pdf.set_compression(False)
-    pdf.add_page()
-    title = "Accounting report" if report["kind"] == "accounting" else "Sales report"
-    pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
+    title = "Accounting Report" if report["kind"] == "accounting" else "Sales Report"
+    pdf = LetterheadPDF(title, notes, orientation="L", page_name=report_page(report))
     pdf.set_font("Helvetica", size=9)
     pdf.multi_cell(0, 5, pdf_text(report["summary"]), new_x="LMARGIN", new_y="NEXT")
     if report.get("cost_note"):

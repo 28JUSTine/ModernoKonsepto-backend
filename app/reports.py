@@ -218,6 +218,7 @@ def build_report(db: Session, kind: str, filters: ReportFilters) -> dict:
     report = {
         "kind": kind,
         "summary": describe(filters),
+        "page_label": filters.page_label,
         "rows": rows,
         "totals": report_totals(rows, accounting),
     }
