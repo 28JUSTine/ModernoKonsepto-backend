@@ -144,7 +144,9 @@ class SalesOrder(Base):
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     page_name_id: Mapped[int | None] = mapped_column(ForeignKey("page_names.id"), nullable=True)
     payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
-    delivery_mode_id: Mapped[int] = mapped_column(ForeignKey("delivery_modes.id"))
+    delivery_mode_id: Mapped[int | None] = mapped_column(ForeignKey("delivery_modes.id"), nullable=True)
+    customer_name: Mapped[str] = mapped_column(String(120), default="")
+    address: Mapped[str] = mapped_column(String(300), default="")
     municipality: Mapped[str] = mapped_column(String(120), default="")
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
@@ -156,7 +158,7 @@ class SalesOrder(Base):
     seller: Mapped[User | None] = relationship(foreign_keys=[seller_id])
     page_name: Mapped[PageName | None] = relationship()
     payment_mode: Mapped[PaymentMode] = relationship()
-    delivery_mode: Mapped[DeliveryMode] = relationship()
+    delivery_mode: Mapped[DeliveryMode | None] = relationship()
     items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
 
 

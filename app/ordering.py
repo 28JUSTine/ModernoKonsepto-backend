@@ -170,12 +170,16 @@ def order_payload(order: SalesOrder) -> dict:
         "seller_name": order.seller.name if order.seller else None,
         "page_name": order.page_name.name if order.page_name else None,
         "page_name_id": order.page_name_id,
+        "customer_name": order.customer_name or order.buyer.name,
+        "address": order.address,
         "payment_mode": {
             "id": order.payment_mode.id,
             "name": order.payment_mode.name,
             "details": order.payment_mode.details,
         },
-        "delivery_mode": {
+        "delivery_mode": None
+        if order.delivery_mode is None
+        else {
             "id": order.delivery_mode.id,
             "name": order.delivery_mode.name,
         },
@@ -204,19 +208,26 @@ def create_order(
     seller: User | None,
     page: PageName | None,
     payment: PaymentMode,
-    delivery: DeliveryMode,
+    delivery: DeliveryMode | None,
     municipality: str,
     notes: str,
     item_lines: list[tuple[int, int]],
+    customer_name: str = "",
+    address: str = "",
 ) -> SalesOrder:
-    place, fee = lookup_fee(db, municipality)
+    if delivery is None:
+        place, fee = "", Decimal("0.00")
+    else:
+        place, fee = lookup_fee(db, municipality)
     order = SalesOrder(
         order_number=next_order_number(db),
         buyer_id=buyer.id,
         seller_id=seller.id if seller else None,
         page_name_id=page.id if page else None,
         payment_mode_id=payment.id,
-        delivery_mode_id=delivery.id,
+        delivery_mode_id=delivery.id if delivery else None,
+        customer_name=customer_name.strip(),
+        address=address.strip(),
         municipality=place,
         delivery_fee=fee,
         notes=notes.strip(),
