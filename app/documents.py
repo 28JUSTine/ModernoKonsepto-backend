@@ -26,6 +26,24 @@ def write_pair(pdf: FPDF, label: str, value: str) -> None:
     pdf.cell(0, 7, pdf_text(value), new_x="LMARGIN", new_y="NEXT")
 
 
+def write_details(pdf: FPDF, rows: list[tuple[str, str]]) -> None:
+    """Two details on each line, so the item list starts higher on the page."""
+    usable = pdf.w - pdf.l_margin - pdf.r_margin
+    column_width = usable / 2
+    label_width = 26
+    value_width = column_width - label_width
+    row_height = 7
+    for index in range(0, len(rows), 2):
+        y = pdf.get_y()
+        for column, (label, value) in enumerate(rows[index:index + 2]):
+            pdf.set_xy(pdf.l_margin + (column * column_width), y)
+            pdf.set_font("Helvetica", "B", 11)
+            pdf.cell(label_width, row_height, pdf_text(label))
+            pdf.set_font("Helvetica", size=11)
+            pdf.cell(value_width, row_height, pdf_text(value))
+        pdf.set_xy(pdf.l_margin, y + row_height)
+
+
 def notes_for_print(saved_notes: str, typed_notes: str | None) -> str:
     if typed_notes is None:
         return saved_notes
@@ -44,14 +62,16 @@ def delivery_receipt_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
         notes_for_print(order.notes, notes),
         page_name=page_on_order(order),
     )
-    write_pair(pdf, "Order", order.order_number)
-    write_pair(pdf, "Page", order.page_name.name if order.page_name else "Not assigned yet")
-    write_pair(pdf, "Buyer", order.buyer.name)
-    write_pair(pdf, "Mobile", order.buyer.phone)
-    write_pair(pdf, "Email", order.buyer.email)
-    write_pair(pdf, "Payment", order.payment_mode.name)
-    write_pair(pdf, "Delivery", order.delivery_mode.name)
-    write_pair(pdf, "Location", order.municipality or "-")
+    write_details(pdf, [
+        ("DR no", order.order_number),
+        ("Page", order.page_name.name if order.page_name else "Not assigned yet"),
+        ("Buyer", order.buyer.name),
+        ("Mobile", order.buyer.phone),
+        ("Email", order.buyer.email),
+        ("Payment", order.payment_mode.name),
+        ("Delivery", order.delivery_mode.name),
+        ("Location", order.municipality or "-"),
+    ])
     pdf.ln(2)
     pdf.set_font("Helvetica", size=11)
     pdf.multi_cell(0, 6, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
@@ -92,7 +112,7 @@ def purchase_order_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
         new_y="NEXT",
     )
     pdf.ln(2)
-    write_pair(pdf, "Order", order.order_number)
+    write_details(pdf, [("DR no", order.order_number)])
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 11)
