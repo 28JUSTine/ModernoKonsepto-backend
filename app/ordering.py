@@ -2,7 +2,7 @@
 
 The selling price and the delivery fee are copied onto the order when it is saved.
 A later price change does not rewrite an old order.
-The seller chooses the page name. A buyer cannot set it.
+A buyer can choose the page. An admin still chooses it on the admin form.
 """
 
 from datetime import date, datetime, timezone
@@ -26,6 +26,7 @@ def load_order(db: Session, order_id: int) -> SalesOrder | None:
             joinedload(SalesOrder.payment_mode),
             joinedload(SalesOrder.delivery_mode),
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
+            joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
         )
         .where(SalesOrder.id == order_id)
     )
@@ -42,6 +43,7 @@ def list_orders(db: Session, buyer_id: int | None = None) -> list[SalesOrder]:
             joinedload(SalesOrder.payment_mode),
             joinedload(SalesOrder.delivery_mode),
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
+            joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
         )
         .order_by(SalesOrder.id.desc())
     )
@@ -109,24 +111,36 @@ def material_by_slug(db: Session, slug: str) -> Material:
     return material
 
 
-def line_items(db: Session, lines: list[tuple[int, int]]) -> list[SalesOrderItem]:
+def line_items(db: Session, lines: list[tuple]) -> list[SalesOrderItem]:
     """One row per material. If the same material is listed twice, the quantities are added."""
-    combined: dict[int, int] = {}
-    for material_id, quantity in lines:
+    combined: dict[int, tuple[int, int | None]] = {}
+    for row in lines:
+        material_id = row[0]
+        quantity = row[1]
+        alternate_id = row[2] if len(row) > 2 else None
         if quantity < 1:
             raise HTTPException(status_code=422, detail="Quantity must be at least 1.")
-        combined[material_id] = combined.get(material_id, 0) + quantity
+        if alternate_id == material_id:
+            raise HTTPException(status_code=422, detail="The second material has to be different from the first.")
+        previous = combined.get(material_id)
+        if previous is None:
+            combined[material_id] = (quantity, alternate_id)
+        else:
+            combined[material_id] = (previous[0] + quantity, previous[1] or alternate_id)
     if not combined:
         raise HTTPException(status_code=422, detail="Add at least one material.")
 
     items = []
-    for material_id, quantity in combined.items():
+    for material_id, (quantity, alternate_id) in combined.items():
         material = db.get(Material, material_id)
         if not material:
             raise HTTPException(status_code=422, detail="One of the materials no longer exists.")
+        if alternate_id is not None and db.get(Material, alternate_id) is None:
+            raise HTTPException(status_code=422, detail="The second material was not found.")
         items.append(
             SalesOrderItem(
                 material_id=material.id,
+                alternate_material_id=alternate_id,
                 quantity=quantity,
                 unit_price=material.selling_price,
             )
@@ -151,7 +165,13 @@ def goods_total(order: SalesOrder) -> Decimal:
 
 
 def order_total(order: SalesOrder) -> Decimal:
-    return (goods_total(order) + Decimal(order.delivery_fee)).quantize(Decimal("0.01"))
+    total = goods_total(order)
+    total += Decimal(order.delivery_fee)
+    total += Decimal(order.assistance_fee)
+    total -= Decimal(order.discount_amount)
+    if total < 0:
+        total = Decimal("0.00")
+    return total.quantize(Decimal("0.01"))
 
 
 def order_payload(order: SalesOrder) -> dict:
@@ -171,7 +191,16 @@ def order_payload(order: SalesOrder) -> dict:
         "page_name": order.page_name.name if order.page_name else None,
         "page_name_id": order.page_name_id,
         "customer_name": order.customer_name or order.buyer.name,
+        "first_name": order.first_name,
+        "last_name": order.last_name,
+        "middle_initial": order.middle_initial,
+        "contact_number": order.contact_number,
+        "contact_number_2": order.contact_number_2,
         "address": order.address,
+        "city": order.city,
+        "province": order.province,
+        "delivery_date": order.delivery_date.isoformat() if order.delivery_date else None,
+        "needs_assistance": order.needs_assistance,
         "payment_mode": {
             "id": order.payment_mode.id,
             "name": order.payment_mode.name,
@@ -185,11 +214,14 @@ def order_payload(order: SalesOrder) -> dict:
         },
         "municipality": order.municipality,
         "delivery_fee": money(order.delivery_fee),
+        "assistance_fee": money(order.assistance_fee),
+        "discount_amount": money(order.discount_amount),
         "notes": order.notes,
         "items": [
             {
                 "material_id": item.material_id,
                 "name": item.material.name,
+                "alternate_name": item.alternate_material.name if item.alternate_material else None,
                 "quantity": item.quantity,
                 "unit_price": money(item.unit_price),
                 "line_total": money(Decimal(item.quantity) * Decimal(item.unit_price)),
@@ -199,6 +231,11 @@ def order_payload(order: SalesOrder) -> dict:
         "goods_total": money(goods),
         "total": money(order_total(order)),
     }
+
+
+def joined_name(first_name: str, middle_initial: str, last_name: str) -> str:
+    parts = [first_name.strip(), middle_initial.strip(), last_name.strip()]
+    return " ".join(part for part in parts if part)
 
 
 def create_order(
@@ -211,14 +248,21 @@ def create_order(
     delivery: DeliveryMode | None,
     municipality: str,
     notes: str,
-    item_lines: list[tuple[int, int]],
+    item_lines: list[tuple],
     customer_name: str = "",
     address: str = "",
+    first_name: str = "",
+    last_name: str = "",
+    middle_initial: str = "",
+    contact_number: str = "",
+    contact_number_2: str = "",
+    city: str = "",
+    province: str = "",
+    delivery_date: date | None = None,
+    needs_assistance: bool = False,
 ) -> SalesOrder:
-    if delivery is None:
-        place, fee = "", Decimal("0.00")
-    else:
-        place, fee = lookup_fee(db, municipality)
+    place, fee = lookup_fee(db, municipality)
+    written_name = customer_name.strip() or joined_name(first_name, middle_initial, last_name)
     order = SalesOrder(
         order_number=next_order_number(db),
         buyer_id=buyer.id,
@@ -226,10 +270,21 @@ def create_order(
         page_name_id=page.id if page else None,
         payment_mode_id=payment.id,
         delivery_mode_id=delivery.id if delivery else None,
-        customer_name=customer_name.strip(),
+        customer_name=written_name[:120],
+        first_name=first_name.strip(),
+        last_name=last_name.strip(),
+        middle_initial=middle_initial.strip(),
+        contact_number=contact_number.strip(),
+        contact_number_2=contact_number_2.strip(),
         address=address.strip(),
+        city=city.strip(),
+        province=province.strip(),
         municipality=place,
+        delivery_date=delivery_date,
+        needs_assistance=needs_assistance,
         delivery_fee=fee,
+        assistance_fee=Decimal("0.00"),
+        discount_amount=Decimal("0.00"),
         notes=notes.strip(),
         status="new",
     )
@@ -253,7 +308,7 @@ def update_order(
     delivery: DeliveryMode,
     municipality: str,
     notes: str,
-    item_lines: list[tuple[int, int]],
+    item_lines: list[tuple],
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     order.buyer_id = buyer.id
