@@ -134,7 +134,7 @@ class DeliveryMode(Base):
 
 
 class SalesOrder(Base):
-    """A sale. The seller assigns the page name. A buyer can place the order before that page is chosen."""
+    """A sale. The buyer fills the sales order. An admin can still record one."""
 
     __tablename__ = "sales_orders"
 
@@ -146,9 +146,20 @@ class SalesOrder(Base):
     payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
     delivery_mode_id: Mapped[int | None] = mapped_column(ForeignKey("delivery_modes.id"), nullable=True)
     customer_name: Mapped[str] = mapped_column(String(120), default="")
+    first_name: Mapped[str] = mapped_column(String(80), default="")
+    last_name: Mapped[str] = mapped_column(String(80), default="")
+    middle_initial: Mapped[str] = mapped_column(String(10), default="")
+    contact_number: Mapped[str] = mapped_column(String(30), default="")
+    contact_number_2: Mapped[str] = mapped_column(String(30), default="")
     address: Mapped[str] = mapped_column(String(300), default="")
+    city: Mapped[str] = mapped_column(String(80), default="")
+    province: Mapped[str] = mapped_column(String(80), default="")
     municipality: Mapped[str] = mapped_column(String(120), default="")
+    delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    needs_assistance: Mapped[bool] = mapped_column(Boolean, default=False)
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    assistance_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="new")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -169,9 +180,11 @@ class SalesOrderItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     sales_order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
     material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+    alternate_material_id: Mapped[int | None] = mapped_column(ForeignKey("materials.id"), nullable=True)
     quantity: Mapped[int] = mapped_column()
     # Selling price copied onto the line so later price edits do not rewrite old orders.
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
 
     order: Mapped[SalesOrder] = relationship(back_populates="items")
-    material: Mapped[Material] = relationship()
+    material: Mapped[Material] = relationship(foreign_keys=[material_id])
+    alternate_material: Mapped[Material | None] = relationship(foreign_keys=[alternate_material_id])
