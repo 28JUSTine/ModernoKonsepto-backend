@@ -174,9 +174,9 @@ def order_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
-def order_payload(order: SalesOrder) -> dict:
+def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
     goods = goods_total(order)
-    return {
+    payload = {
         "id": order.id,
         "order_number": order.order_number,
         "status": order.status,
@@ -231,6 +231,9 @@ def order_payload(order: SalesOrder) -> dict:
         "goods_total": money(goods),
         "total": money(order_total(order)),
     }
+    if include_admin_notes:
+        payload["admin_notes"] = order.admin_notes
+    return payload
 
 
 def joined_name(first_name: str, middle_initial: str, last_name: str) -> str:
@@ -260,6 +263,7 @@ def create_order(
     province: str = "",
     delivery_date: date | None = None,
     needs_assistance: bool = False,
+    admin_notes: str = "",
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     written_name = customer_name.strip() or joined_name(first_name, middle_initial, last_name)
@@ -286,6 +290,7 @@ def create_order(
         assistance_fee=Decimal("0.00"),
         discount_amount=Decimal("0.00"),
         notes=notes.strip(),
+        admin_notes=admin_notes.strip(),
         status="new",
     )
     db.add(order)
@@ -307,7 +312,7 @@ def update_order(
     payment: PaymentMode,
     delivery: DeliveryMode,
     municipality: str,
-    notes: str,
+    admin_notes: str,
     item_lines: list[tuple],
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
@@ -318,7 +323,8 @@ def update_order(
     order.delivery_mode_id = delivery.id
     order.municipality = place
     order.delivery_fee = fee
-    order.notes = notes.strip()
+    # The buyer's notes stay as they were written.
+    order.admin_notes = admin_notes.strip()
     order.updated_at = datetime.now(timezone.utc)
     replace_items(db, order, line_items(db, item_lines))
     db.commit()

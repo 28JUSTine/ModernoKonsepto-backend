@@ -3,7 +3,7 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -39,7 +39,7 @@ class AdminOrderWrite(BaseModel):
     payment_mode_id: int
     delivery_mode_id: int
     municipality: str = Field(default="", max_length=120)
-    notes: str = Field(default="", max_length=2000)
+    admin_notes: str = Field(default="", max_length=2000)
     items: list[OrderItemWrite] = Field(min_length=1)
 
 
@@ -66,7 +66,7 @@ def list_buyers(db: Session = Depends(get_db)):
 
 @router.get("/orders")
 def all_orders(db: Session = Depends(get_db)):
-    return [order_payload(order) for order in list_orders(db)]
+    return [order_payload(order, include_admin_notes=True) for order in list_orders(db)]
 
 
 @router.post("/orders", status_code=201)
@@ -83,15 +83,16 @@ def create_sales_order(
         payment=require_payment_mode(db, form.payment_mode_id),
         delivery=require_delivery_mode(db, form.delivery_mode_id),
         municipality=form.municipality,
-        notes=form.notes,
+        notes="",
+        admin_notes=form.admin_notes,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
-    return order_payload(order)
+    return order_payload(order, include_admin_notes=True)
 
 
 @router.get("/orders/{order_id}")
 def get_sales_order(order_id: int, db: Session = Depends(get_db)):
-    return order_payload(saved_order(db, order_id))
+    return order_payload(saved_order(db, order_id), include_admin_notes=True)
 
 
 @router.put("/orders/{order_id}")
@@ -111,29 +112,21 @@ def edit_sales_order(
         payment=require_payment_mode(db, form.payment_mode_id),
         delivery=require_delivery_mode(db, form.delivery_mode_id),
         municipality=form.municipality,
-        notes=form.notes,
+        admin_notes=form.admin_notes,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
-    return order_payload(saved)
+    return order_payload(saved, include_admin_notes=True)
 
 
 @router.get("/orders/{order_id}/delivery-receipt.pdf")
-def admin_delivery_receipt(
-    order_id: int,
-    db: Session = Depends(get_db),
-    notes: str | None = Query(default=None, max_length=400),
-):
+def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
     filename = f"{order.order_number}-delivery-receipt.pdf"
-    return pdf_download(filename, delivery_receipt_pdf(order, notes))
+    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=True))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")
-def admin_purchase_order(
-    order_id: int,
-    db: Session = Depends(get_db),
-    notes: str | None = Query(default=None, max_length=400),
-):
+def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
     filename = f"{order.order_number}-purchase-order.pdf"
-    return pdf_download(filename, purchase_order_pdf(order, notes))
+    return pdf_download(filename, purchase_order_pdf(order))

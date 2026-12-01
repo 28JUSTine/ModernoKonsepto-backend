@@ -160,7 +160,10 @@ class SalesOrder(Base):
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     assistance_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    # Written by the buyer. An admin can read it and cannot change it.
     notes: Mapped[str] = mapped_column(Text, default="")
+    # Written by an admin. Buyers do not receive this, and it is left off their receipt.
+    admin_notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="new")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

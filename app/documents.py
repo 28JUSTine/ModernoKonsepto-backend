@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from fpdf import FPDF
 
-from .letterhead import LetterheadPDF, pdf_text
+from .letterhead import LetterheadPDF, clean_notes, pdf_text
 from .models import SalesOrder
 from .ordering import goods_total, order_total
 
@@ -22,10 +22,17 @@ def pesos(amount) -> str:
     return f"PHP {number:,.2f}"
 
 
-def notes_for_print(saved_notes: str, typed_notes: str | None) -> str:
-    if typed_notes is None:
-        return saved_notes
-    return typed_notes
+def printed_notes(order: SalesOrder, include_admin: bool) -> str:
+    """User notes print for everyone. Admin notes print only on the admin copy."""
+    lines = []
+    user_note = clean_notes(order.notes)
+    if user_note:
+        lines.append(f"Notes by user: {user_note}")
+    if include_admin:
+        admin_note = clean_notes(order.admin_notes)
+        if admin_note:
+            lines.append(f"Notes by admin: {admin_note}")
+    return "\n".join(lines)
 
 
 def page_on_order(order: SalesOrder) -> str | None:
@@ -122,7 +129,7 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     assistance = "Yes" if order.needs_assistance else "No"
     delivery = order.delivery_mode.name if order.delivery_mode else "-"
     return [
-        ("Order", order.order_number, "Page", page_label(order)),
+        ("DR No.", order.order_number, "Page", page_label(order)),
         ("Customer", customer_label(order), "Email", order.buyer.email),
         ("Contact", contact_label(order), "Contact 2", filled(order.contact_number_2)),
         ("Address", filled(order.address), "City", filled(order.city)),
@@ -140,11 +147,12 @@ def fee_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     ]
 
 
-def delivery_receipt_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
+def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
     pdf = LetterheadPDF(
         "Delivery Receipt",
-        notes_for_print(order.notes, notes),
+        printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
+        labeled_notes=True,
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(2)
@@ -157,13 +165,14 @@ def delivery_receipt_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
     return bytes(pdf.output())
 
 
-def purchase_order_pdf(order: SalesOrder, notes: str | None = None) -> bytes:
+def purchase_order_pdf(order: SalesOrder) -> bytes:
     pdf = LetterheadPDF(
         "Purchase Order",
-        notes_for_print(order.notes, notes),
+        printed_notes(order, include_admin=True),
         page_name=page_on_order(order),
+        labeled_notes=True,
     )
-    write_info_rows(pdf, [("Order", order.order_number, "Page", page_label(order))])
+    write_info_rows(pdf, [("DR No.", order.order_number, "Page", page_label(order))])
     pdf.ln(2)
     pdf.set_font("Helvetica", size=10)
     pdf.multi_cell(
