@@ -12,6 +12,25 @@ DB_PATH = DATA_DIR / "app.db"
 # live here; they are not copied from a JSON file on startup.
 DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
 
+
+def load_env_file() -> None:
+    """Read the local .env file. Values already set in the environment stay as they are."""
+    env_path = BASE_DIR / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env_file()
+
 # Local starter admin. Change ADMIN_PASSWORD before this is used anywhere public.
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@modernokonsepto.ph")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "ModernoAdmin2026")
