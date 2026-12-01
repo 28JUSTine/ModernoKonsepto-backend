@@ -11,7 +11,7 @@ from .letterhead import COMPANY_LINES, TERMS, LetterheadPDF, brand_logo, clean_n
 
 SALES_COLUMNS = [
     ("date", "Date"),
-    ("order_number", "Order"),
+    ("order_number", "DR No."),
     ("buyer_name", "Buyer"),
     ("seller_name", "Sales executive"),
     ("page_name", "Page"),

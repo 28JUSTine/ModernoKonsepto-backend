@@ -62,10 +62,19 @@ def clean_notes(notes: str | None) -> str:
 
 
 class LetterheadPDF(FPDF):
-    def __init__(self, title: str, notes: str = "", orientation: str = "P", page_name: str | None = None):
+    def __init__(
+        self,
+        title: str,
+        notes: str = "",
+        orientation: str = "P",
+        page_name: str | None = None,
+        labeled_notes: bool = False,
+    ):
         super().__init__(orientation=orientation)
         self.document_title = title
-        self.print_notes = clean_notes(notes)
+        # Labeled notes already say who wrote them, so they are not prefixed again.
+        self.labeled_notes = labeled_notes
+        self.print_notes = notes if labeled_notes else clean_notes(notes)
         self.logo_path = brand_logo(page_name)
         self.set_compression(False)
         self.set_auto_page_break(auto=True, margin=62)
@@ -127,6 +136,7 @@ class LetterheadPDF(FPDF):
         if self.print_notes:
             self.ln(1)
             self.set_font("Helvetica", "B", 8)
-            self.multi_cell(width, 3.6, pdf_text(f"Notes: {self.print_notes}"), new_x="LMARGIN", new_y="NEXT")
+            printed = self.print_notes if self.labeled_notes else f"Notes: {self.print_notes}"
+            self.multi_cell(width, 3.6, pdf_text(printed), new_x="LMARGIN", new_y="NEXT")
 
         self.set_auto_page_break(True, margin=62)

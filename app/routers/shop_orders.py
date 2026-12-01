@@ -6,7 +6,7 @@ page, the municipality used for the delivery estimate, and the payment.
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -121,12 +121,7 @@ def get_my_order(order_id: int, db: Session = Depends(get_db), user: User = Depe
 
 
 @router.get("/{order_id}/delivery-receipt.pdf")
-def my_delivery_receipt(
-    order_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_user),
-    notes: str | None = Query(default=None, max_length=400),
-):
+def my_delivery_receipt(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     order = own_order(db, user, order_id)
     filename = f"{order.order_number}-delivery-receipt.pdf"
-    return pdf_download(filename, delivery_receipt_pdf(order, notes))
+    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=False))
