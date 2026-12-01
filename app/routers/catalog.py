@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode
+from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode
 from ..security import require_user
 from ..serialize import money, public_category, public_material
 from ..storage import load_data
@@ -108,6 +108,18 @@ def list_delivery_fees(db: Session = Depends(get_db), _user=Depends(require_user
     """Municipality rates for a logged-in shopper. Guests are asked to log in."""
     rows = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
     return [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in rows]
+
+
+@router.get("/assistance-fees")
+def list_shop_assistance_fees(db: Session = Depends(get_db), _user=Depends(require_user)):
+    rows = db.scalars(select(AssistanceFee).order_by(AssistanceFee.name)).all()
+    return [{"id": row.id, "name": row.name, "fee": money(row.fee)} for row in rows]
+
+
+@router.get("/discount-types")
+def list_shop_discount_types(db: Session = Depends(get_db), _user=Depends(require_user)):
+    rows = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
+    return [{"id": row.id, "name": row.name, "percent": money(row.percent)} for row in rows]
 
 
 @router.get("/page-names")

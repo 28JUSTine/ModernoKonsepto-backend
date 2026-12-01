@@ -19,6 +19,7 @@ class AccountWrite(BaseModel):
     email: EmailStr
     phone: str = Field(min_length=7, max_length=30)
     birth_date: date
+    location: str = Field(min_length=2, max_length=160)
     role: str
     password: str | None = Field(default=None, max_length=128)
 
@@ -29,7 +30,7 @@ class AccountWrite(BaseModel):
             raise ValueError("Birth date can't be in the future.")
         return value
 
-    @field_validator("name", "phone", mode="before")
+    @field_validator("name", "phone", "location", mode="before")
     @classmethod
     def strip_text(cls, value: str) -> str:
         return value.strip() if isinstance(value, str) else value
@@ -49,6 +50,7 @@ def account_payload(user: User) -> dict:
         "name": user.name,
         "email": user.email,
         "phone": user.phone,
+        "location": user.location,
         "birth_date": user.birth_date.isoformat(),
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
@@ -72,6 +74,7 @@ def apply_fields(user: User, form: AccountWrite, db: Session) -> None:
     user.name = form.name.strip()
     user.email = email
     user.phone = form.phone.strip()
+    user.location = form.location.strip()
     user.birth_date = form.birth_date
     user.role = form.role
 

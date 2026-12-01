@@ -27,11 +27,11 @@ def printed_notes(order: SalesOrder, include_admin: bool) -> str:
     lines = []
     user_note = clean_notes(order.notes)
     if user_note:
-        lines.append(f"Notes by user: {user_note}")
+        lines.append(f"Notes by Buyer: {user_note}")
     if include_admin:
         admin_note = clean_notes(order.admin_notes)
         if admin_note:
-            lines.append(f"Notes by admin: {admin_note}")
+            lines.append(f"Notes by Admin: {admin_note}")
     return "\n".join(lines)
 
 
@@ -139,12 +139,36 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     ]
 
 
+def discount_text(order: SalesOrder) -> str:
+    amount = pesos(order.discount_amount)
+    if order.discount_name.strip():
+        percent = Decimal(order.discount_percent).quantize(Decimal("0.01"))
+        return f"{order.discount_name} {percent}% - {amount}"
+    return amount
+
+
 def fee_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     return [
         ("Goods", pesos(goods_total(order)), "Delivery fee", pesos(order.delivery_fee)),
-        ("Assistance fee", pesos(order.assistance_fee), "Discount", pesos(order.discount_amount)),
+        ("Assistance fee", pesos(order.assistance_fee), "Discount", discount_text(order)),
         ("Net total", pesos(order_total(order)), "", ""),
     ]
+
+
+def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+    """The same layout as the delivery receipt, with only the item quotations."""
+    pdf = LetterheadPDF(
+        "Sales Order",
+        printed_notes(order, include_admin_notes),
+        page_name=page_on_order(order),
+        labeled_notes=True,
+    )
+    write_info_rows(pdf, receipt_details(order))
+    pdf.ln(3)
+    write_material_table(pdf, order, include_prices=True)
+    pdf.ln(3)
+    write_info_rows(pdf, [("Goods total", pesos(goods_total(order)), "", "")])
+    return bytes(pdf.output())
 
 
 def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:

@@ -7,12 +7,13 @@ Delivery fees stay empty on purpose.
 
 import re
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD
-from .models import DeliveryMode, PageName, PaymentMode, User
+from .models import DeliveryMode, DiscountType, PageName, PaymentMode, User
 from .security import hash_password
 
 PAYMENT_MODES = [
@@ -40,6 +41,8 @@ PAYMENT_MODES = [
 
 PAGE_NAMES = ["Inno Woods", "Ayos Bahay", "Moderno", "Luxe Ceiling"]
 DELIVERY_MODES = ["In-house", "3rd Party", "Pick Up"]
+# Starting rates. An admin can change the percent on the Fees page.
+DISCOUNT_TYPES = [("PWD", Decimal("20.00")), ("Senior", Decimal("20.00"))]
 
 
 def slugify(value: str) -> str:
@@ -56,6 +59,11 @@ def seed(db: Session) -> None:
     if db.scalar(select(func.count()).select_from(PageName)) == 0:
         for index, name in enumerate(PAGE_NAMES):
             db.add(PageName(slug=slugify(name), name=name, sort_order=index))
+        db.commit()
+
+    if db.scalar(select(func.count()).select_from(DiscountType)) == 0:
+        for name, percent in DISCOUNT_TYPES:
+            db.add(DiscountType(name=name, percent=percent))
         db.commit()
 
     if db.scalar(select(func.count()).select_from(DeliveryMode)) == 0:

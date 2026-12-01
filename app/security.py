@@ -104,6 +104,7 @@ def user_payload(user: User) -> dict:
         "name": user.name,
         "email": user.email,
         "phone": user.phone,
+        "location": user.location,
         "role": user.role,
         "birth_date": user.birth_date.isoformat(),
     }

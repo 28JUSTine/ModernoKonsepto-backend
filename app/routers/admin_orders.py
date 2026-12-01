@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..documents import delivery_receipt_pdf, purchase_order_pdf
+from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf
 from ..models import User
 from ..ordering import (
     create_order,
@@ -39,6 +39,8 @@ class AdminOrderWrite(BaseModel):
     payment_mode_id: int
     delivery_mode_id: int
     municipality: str = Field(default="", max_length=120)
+    assistance_fee_id: int | None = None
+    discount_type_id: int | None = None
     admin_notes: str = Field(default="", max_length=2000)
     items: list[OrderItemWrite] = Field(min_length=1)
 
@@ -85,6 +87,8 @@ def create_sales_order(
         municipality=form.municipality,
         notes="",
         admin_notes=form.admin_notes,
+        assistance_fee_id=form.assistance_fee_id,
+        discount_type_id=form.discount_type_id,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
     return order_payload(order, include_admin_notes=True)
@@ -113,6 +117,8 @@ def edit_sales_order(
         delivery=require_delivery_mode(db, form.delivery_mode_id),
         municipality=form.municipality,
         admin_notes=form.admin_notes,
+        assistance_fee_id=form.assistance_fee_id,
+        discount_type_id=form.discount_type_id,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
     return order_payload(saved, include_admin_notes=True)
@@ -130,3 +136,10 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
     filename = f"{order.order_number}-purchase-order.pdf"
     return pdf_download(filename, purchase_order_pdf(order))
+
+
+@router.get("/orders/{order_id}/sales-order.pdf")
+def admin_sales_order_pdf(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    filename = f"{order.order_number}-sales-order.pdf"
+    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=True))
