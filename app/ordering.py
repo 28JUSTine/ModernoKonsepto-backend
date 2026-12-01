@@ -12,7 +12,18 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from .models import DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrder, SalesOrderItem, User
+from .models import (
+    AssistanceFee,
+    DeliveryFee,
+    DeliveryMode,
+    DiscountType,
+    Material,
+    PageName,
+    PaymentMode,
+    SalesOrder,
+    SalesOrderItem,
+    User,
+)
 from .serialize import money
 
 
@@ -74,6 +85,36 @@ def lookup_fee(db: Session, municipality: str) -> tuple[str, Decimal]:
     if not match:
         raise HTTPException(status_code=422, detail="Choose a municipality from the delivery fee list.")
     return match.municipality, match.fee
+
+
+def lookup_assistance(db: Session, fee_id: int | None) -> tuple[int | None, Decimal]:
+    """Copy the chosen assistance charge. No choice means there is no assistance fee."""
+    if not fee_id:
+        return None, Decimal("0.00")
+    row = db.get(AssistanceFee, fee_id)
+    if not row:
+        raise HTTPException(status_code=422, detail="Choose an assistance fee from the list.")
+    return row.id, Decimal(row.fee)
+
+
+def apply_discount(db: Session, order: SalesOrder, discount_type_id: int | None) -> None:
+    """Take the selected percent off the goods, delivery fee, and assistance fee together."""
+    base = goods_total(order) + Decimal(order.delivery_fee) + Decimal(order.assistance_fee)
+    if not discount_type_id:
+        order.discount_type_id = None
+        order.discount_name = ""
+        order.discount_percent = Decimal("0.00")
+        order.discount_amount = Decimal("0.00")
+        return
+    row = db.get(DiscountType, discount_type_id)
+    if not row:
+        raise HTTPException(status_code=422, detail="Choose a discount from the list.")
+    percent = Decimal(row.percent)
+    amount = (base * percent / Decimal("100")).quantize(Decimal("0.01"))
+    order.discount_type_id = row.id
+    order.discount_name = row.name
+    order.discount_percent = percent
+    order.discount_amount = amount
 
 
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:
@@ -214,7 +255,11 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         },
         "municipality": order.municipality,
         "delivery_fee": money(order.delivery_fee),
+        "assistance_fee_id": order.assistance_fee_id,
         "assistance_fee": money(order.assistance_fee),
+        "discount_type_id": order.discount_type_id,
+        "discount_name": order.discount_name,
+        "discount_percent": money(order.discount_percent),
         "discount_amount": money(order.discount_amount),
         "notes": order.notes,
         "items": [
@@ -264,8 +309,11 @@ def create_order(
     delivery_date: date | None = None,
     needs_assistance: bool = False,
     admin_notes: str = "",
+    assistance_fee_id: int | None = None,
+    discount_type_id: int | None = None,
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
+    chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
     written_name = customer_name.strip() or joined_name(first_name, middle_initial, last_name)
     order = SalesOrder(
         order_number=next_order_number(db),
@@ -285,9 +333,10 @@ def create_order(
         province=province.strip(),
         municipality=place,
         delivery_date=delivery_date,
-        needs_assistance=needs_assistance,
+        needs_assistance=needs_assistance or assistance_amount > 0,
         delivery_fee=fee,
-        assistance_fee=Decimal("0.00"),
+        assistance_fee_id=chosen_assistance,
+        assistance_fee=assistance_amount,
         discount_amount=Decimal("0.00"),
         notes=notes.strip(),
         admin_notes=admin_notes.strip(),
@@ -298,6 +347,8 @@ def create_order(
     for item in line_items(db, item_lines):
         item.order = order
         db.add(item)
+    db.flush()
+    apply_discount(db, order, discount_type_id)
     db.commit()
     return load_order(db, order.id)
 
@@ -314,8 +365,11 @@ def update_order(
     municipality: str,
     admin_notes: str,
     item_lines: list[tuple],
+    assistance_fee_id: int | None = None,
+    discount_type_id: int | None = None,
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
+    chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
     order.buyer_id = buyer.id
     order.seller_id = seller.id
     order.page_name_id = page.id
@@ -323,9 +377,15 @@ def update_order(
     order.delivery_mode_id = delivery.id
     order.municipality = place
     order.delivery_fee = fee
+    order.assistance_fee_id = chosen_assistance
+    order.assistance_fee = assistance_amount
+    order.needs_assistance = assistance_amount > 0
     # The buyer's notes stay as they were written.
     order.admin_notes = admin_notes.strip()
     order.updated_at = datetime.now(timezone.utc)
     replace_items(db, order, line_items(db, item_lines))
+    db.flush()
+    db.expire(order, ["items"])
+    apply_discount(db, order, discount_type_id)
     db.commit()
     return load_order(db, order.id)

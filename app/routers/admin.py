@@ -10,7 +10,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Category, DeliveryFee, DeliveryMode, Material, PageName, PaymentMode, SalesOrder, SalesOrderItem
+from ..models import (
+    AssistanceFee,
+    Category,
+    DeliveryFee,
+    DeliveryMode,
+    DiscountType,
+    Material,
+    PageName,
+    PaymentMode,
+    SalesOrder,
+    SalesOrderItem,
+)
 from ..overview import build_overview
 from ..security import require_admin
 from ..serialize import admin_material, money
@@ -40,6 +51,16 @@ class MaterialWrite(BaseModel):
 class DeliveryFeeWrite(BaseModel):
     municipality: str = Field(min_length=2, max_length=120)
     fee: Decimal = Field(ge=0)
+
+
+class AssistanceFeeWrite(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    fee: Decimal = Field(ge=0)
+
+
+class DiscountTypeWrite(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    percent: Decimal = Field(ge=0, le=100)
 
 
 class PaymentModeWrite(BaseModel):
@@ -200,6 +221,99 @@ def delete_fee(fee_id: int, db: Session = Depends(get_db)):
     row = db.get(DeliveryFee, fee_id)
     if not row:
         raise HTTPException(status_code=404, detail="Delivery fee not found.")
+    db.delete(row)
+    db.commit()
+
+
+def _named_taken(rows, name: str, ignore_id: int | None = None) -> bool:
+    needle = name.casefold()
+    return any(row.name.casefold() == needle and row.id != ignore_id for row in rows)
+
+
+@router.get("/assistance-fees")
+def list_assistance_fees(db: Session = Depends(get_db)):
+    rows = db.scalars(select(AssistanceFee).order_by(AssistanceFee.name)).all()
+    return [{"id": row.id, "name": row.name, "fee": money(row.fee)} for row in rows]
+
+
+@router.post("/assistance-fees", status_code=201)
+def create_assistance_fee(form: AssistanceFeeWrite, db: Session = Depends(get_db)):
+    name = form.name.strip()
+    rows = db.scalars(select(AssistanceFee)).all()
+    if _named_taken(rows, name):
+        raise HTTPException(status_code=409, detail="That assistance fee already exists.")
+    row = AssistanceFee(name=name, fee=form.fee)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "name": row.name, "fee": money(row.fee)}
+
+
+@router.put("/assistance-fees/{fee_id}")
+def update_assistance_fee(fee_id: int, form: AssistanceFeeWrite, db: Session = Depends(get_db)):
+    row = db.get(AssistanceFee, fee_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Assistance fee not found.")
+    name = form.name.strip()
+    rows = db.scalars(select(AssistanceFee)).all()
+    if _named_taken(rows, name, ignore_id=row.id):
+        raise HTTPException(status_code=409, detail="That assistance fee already exists.")
+    row.name = name
+    row.fee = form.fee
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": row.id, "name": row.name, "fee": money(row.fee)}
+
+
+@router.delete("/assistance-fees/{fee_id}", status_code=204)
+def delete_assistance_fee(fee_id: int, db: Session = Depends(get_db)):
+    row = db.get(AssistanceFee, fee_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Assistance fee not found.")
+    db.delete(row)
+    db.commit()
+
+
+@router.get("/discount-types")
+def list_discount_types(db: Session = Depends(get_db)):
+    rows = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
+    return [{"id": row.id, "name": row.name, "percent": money(row.percent)} for row in rows]
+
+
+@router.post("/discount-types", status_code=201)
+def create_discount_type(form: DiscountTypeWrite, db: Session = Depends(get_db)):
+    name = form.name.strip()
+    rows = db.scalars(select(DiscountType)).all()
+    if _named_taken(rows, name):
+        raise HTTPException(status_code=409, detail="That discount already exists.")
+    row = DiscountType(name=name, percent=form.percent)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "name": row.name, "percent": money(row.percent)}
+
+
+@router.put("/discount-types/{discount_id}")
+def update_discount_type(discount_id: int, form: DiscountTypeWrite, db: Session = Depends(get_db)):
+    row = db.get(DiscountType, discount_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Discount not found.")
+    name = form.name.strip()
+    rows = db.scalars(select(DiscountType)).all()
+    if _named_taken(rows, name, ignore_id=row.id):
+        raise HTTPException(status_code=409, detail="That discount already exists.")
+    row.name = name
+    row.percent = form.percent
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": row.id, "name": row.name, "percent": money(row.percent)}
+
+
+@router.delete("/discount-types/{discount_id}", status_code=204)
+def delete_discount_type(discount_id: int, db: Session = Depends(get_db)):
+    row = db.get(DiscountType, discount_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Discount not found.")
     db.delete(row)
     db.commit()
 

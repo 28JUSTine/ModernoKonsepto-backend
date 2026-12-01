@@ -28,6 +28,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     phone: Mapped[str] = mapped_column(String(30))
     birth_date: Mapped[date] = mapped_column(Date)
+    location: Mapped[str] = mapped_column(String(160), default="")
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -45,6 +46,18 @@ class SessionToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class PasswordReset(Base):
+    """A 4-digit code emailed when someone asks to reset a password. Only the hash is stored."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(80))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Category(Base):
@@ -99,6 +112,28 @@ class DeliveryFee(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     municipality: Mapped[str] = mapped_column(String(120), unique=True)
     fee: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AssistanceFee(Base):
+    """A named assistance charge an admin can add. The amount is copied onto the order."""
+
+    __tablename__ = "assistance_fees"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    fee: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DiscountType(Base):
+    """A named percent, such as PWD or Senior. The percent is taken off the whole order."""
+
+    __tablename__ = "discount_types"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    percent: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -158,7 +193,11 @@ class SalesOrder(Base):
     delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     needs_assistance: Mapped[bool] = mapped_column(Boolean, default=False)
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    assistance_fee_id: Mapped[int | None] = mapped_column(nullable=True)
     assistance_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    discount_type_id: Mapped[int | None] = mapped_column(nullable=True)
+    discount_name: Mapped[str] = mapped_column(String(80), default="")
+    discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     # Written by the buyer. An admin can read it and cannot change it.
     notes: Mapped[str] = mapped_column(Text, default="")

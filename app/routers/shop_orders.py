@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..documents import delivery_receipt_pdf
+from ..documents import delivery_receipt_pdf, sales_order_pdf
 from ..models import User
 from ..ordering import (
     create_order,
@@ -50,6 +50,8 @@ class BuyerOrderWrite(BaseModel):
     payment_mode_id: int
     delivery_date: date
     needs_assistance: bool = False
+    assistance_fee_id: int | None = None
+    discount_type_id: int | None = None
     notes: str = Field(default="", max_length=2000)
     items: list[BuyerOrderLine] = Field(min_length=1, max_length=20)
 
@@ -111,6 +113,8 @@ def place_order(form: BuyerOrderWrite, db: Session = Depends(get_db), user: User
         province=form.province,
         delivery_date=form.delivery_date,
         needs_assistance=form.needs_assistance,
+        assistance_fee_id=form.assistance_fee_id,
+        discount_type_id=form.discount_type_id,
     )
     return order_payload(order)
 
@@ -125,3 +129,10 @@ def my_delivery_receipt(order_id: int, db: Session = Depends(get_db), user: User
     order = own_order(db, user, order_id)
     filename = f"{order.order_number}-delivery-receipt.pdf"
     return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=False))
+
+
+@router.get("/{order_id}/sales-order.pdf")
+def my_sales_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    order = own_order(db, user, order_id)
+    filename = f"{order.order_number}-sales-order.pdf"
+    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=False))

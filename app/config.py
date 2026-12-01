@@ -17,6 +17,13 @@ ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@modernokonsepto.ph")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "ModernoAdmin2026")
 ADMIN_NAME = os.getenv("ADMIN_NAME", "Moderno Admin")
 
+# Password reset emails. Leave SMTP_HOST empty until a mail account is ready.
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "")
+
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
