@@ -173,8 +173,23 @@ def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
     pdf.set_xy(pdf.l_margin, y)
 
 
+def write_net_total(pdf: FPDF, order: SalesOrder) -> None:
+    """The sales order keeps only the net total, on the right under Amount."""
+    usable = content_width(pdf)
+    half = usable / 2
+    line = 6
+    pdf.ln(2)
+    y = pdf.get_y()
+    pdf.set_xy(pdf.l_margin + half, y)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(28, line, "Net total")
+    pdf.set_font("Helvetica", size=9)
+    pdf.cell(half - 28, line, pesos(order_total(order)), align="R")
+    pdf.set_xy(pdf.l_margin, y + line)
+
+
 def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
-    """The same layout as the delivery receipt, with only the item quotations."""
+    """Item prices stay in the table. The only total under it is the net total."""
     pdf = LetterheadPDF(
         "Sales Order",
         printed_notes(order, include_admin_notes),
@@ -184,7 +199,7 @@ def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> byt
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True)
-    write_price_columns(pdf, order)
+    write_net_total(pdf, order)
     return bytes(pdf.output())
 
 
