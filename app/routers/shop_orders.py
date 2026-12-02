@@ -6,7 +6,7 @@ page, the municipality used for the delivery estimate, and the payment.
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..documents import delivery_receipt_pdf, sales_order_pdf
 from ..models import User
-from ..ordering import list_orders, load_order, order_payload
+from ..ordering import list_order_page, load_order, order_payload
+from ..paging import page_result
 from ..security import require_user
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -63,8 +64,13 @@ def pdf_download(filename: str, content: bytes) -> Response:
 
 
 @router.get("")
-def my_orders(db: Session = Depends(get_db), user: User = Depends(require_user)):
-    return [order_payload(order) for order in list_orders(db, buyer_id=user.id)]
+def my_orders(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+    page: int = Query(default=1, ge=1),
+):
+    rows, total = list_order_page(db, page, buyer_id=user.id)
+    return page_result([order_payload(order) for order in rows], total, page)
 
 
 @router.post("", status_code=201)

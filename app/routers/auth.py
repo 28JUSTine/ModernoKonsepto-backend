@@ -83,7 +83,7 @@ def signup(form: SignupForm, response: Response, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     _set_cookie(response, start_session(db, user))
-    return user_payload(user)
+    return user_payload(user, db)
 
 
 @router.post("/login")
@@ -92,7 +92,7 @@ def login(form: LoginForm, response: Response, db: Session = Depends(get_db)):
     if not user or not verify_password(form.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     _set_cookie(response, start_session(db, user))
-    return user_payload(user)
+    return user_payload(user, db)
 
 
 @router.post("/logout")
@@ -201,7 +201,7 @@ def reset_password(form: ResetPasswordForm, db: Session = Depends(get_db)):
 
 
 @router.get("/me")
-def me(user: User | None = Depends(get_current_user)):
+def me(db: Session = Depends(get_db), user: User | None = Depends(get_current_user)):
     if not user:
         raise HTTPException(status_code=401, detail="Please log in to continue.")
-    return user_payload(user)
+    return user_payload(user, db)

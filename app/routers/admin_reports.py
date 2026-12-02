@@ -8,9 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User
+from ..models import PageName, PaymentMode, User
 from ..report_files import excel_file, pdf_file
 from ..reports import build_report, checked_filters
+from ..access import seller_slugs
+from ..paging import PAGE_SIZE, clean_page
 from ..security import require_role
 
 router = APIRouter(prefix="/api/admin", tags=["admin-reports"], dependencies=[Depends(require_role)])
@@ -50,10 +52,23 @@ def file_response(filename: str, content: bytes, media_type: str) -> Response:
     )
 
 
+@router.get("/report-filters")
+def report_filters(db: Session = Depends(get_db)):
+    """Pages, payments, and sellers for the report form. Loaded when Reports is opened."""
+    pages = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
+    payments = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
+    sellers = db.scalars(select(User).where(User.role.in_(seller_slugs(db))).order_by(User.name)).all()
+    return {
+        "pages": [{"id": row.id, "name": row.name} for row in pages],
+        "payments": [{"id": row.id, "name": row.name} for row in payments],
+        "sellers": [{"id": row.id, "name": row.name} for row in sellers],
+    }
+
+
 @router.get("/sellers")
 def list_sellers(db: Session = Depends(get_db)):
     rows = db.scalars(
-        select(User).where(User.role.in_(["super_admin", "sales_order"])).order_by(User.name)
+        select(User).where(User.role.in_(seller_slugs(db))).order_by(User.name)
     ).all()
     return [{"id": row.id, "name": row.name} for row in rows]
 
@@ -69,8 +84,17 @@ def show_report(
     seller: str | None = None,
     page_name: str | None = None,
     payment_mode: str | None = None,
+    page: int = Query(default=1, ge=1),
 ):
-    return load_report(db, kind, date_from, date_to, year, month, seller, page_name, payment_mode)
+    report = load_report(db, kind, date_from, date_to, year, month, seller, page_name, payment_mode)
+    page = clean_page(page)
+    rows = report["rows"]
+    start = (page - 1) * PAGE_SIZE
+    report["total"] = len(rows)
+    report["page"] = page
+    report["page_size"] = PAGE_SIZE
+    report["rows"] = rows[start:start + PAGE_SIZE]
+    return report
 
 
 @router.get("/reports/{kind}/excel")

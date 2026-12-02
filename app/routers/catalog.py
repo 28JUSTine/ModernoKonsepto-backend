@@ -149,7 +149,10 @@ def list_shop_assistance_fees(db: Session = Depends(get_db), _user=Depends(requi
 @router.get("/discount-types")
 def list_shop_discount_types(db: Session = Depends(get_db), _user=Depends(require_user)):
     rows = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
-    return [{"id": row.id, "name": row.name, "percent": money(row.percent)} for row in rows]
+    return [
+        {"id": row.id, "name": row.name, "kind": row.kind or "percent", "percent": money(row.percent), "amount": money(row.amount)}
+        for row in rows
+    ]
 
 
 @router.get("/page-names")

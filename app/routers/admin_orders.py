@@ -3,7 +3,7 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf
-from ..models import User
+from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
     create_order,
-    list_orders,
+    list_order_page,
     load_order,
     order_payload,
     require_buyer,
@@ -23,7 +23,9 @@ from ..ordering import (
     require_payment_mode,
     update_order,
 )
+from ..paging import page_result
 from ..security import require_role
+from ..serialize import money
 
 router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Depends(require_role)])
 
@@ -70,9 +72,36 @@ def list_buyers(db: Session = Depends(get_db)):
     return [{"id": row.id, "name": row.name, "email": row.email, "phone": row.phone} for row in rows]
 
 
+@router.get("/order-form")
+def order_form_lookups(db: Session = Depends(get_db)):
+    """Choices for the sales order form. Loaded only when that form is open."""
+    buyers = db.scalars(select(User).where(User.role == "buyer").order_by(User.name)).all()
+    materials = db.scalars(select(Material).order_by(Material.name)).all()
+    pages = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
+    payments = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
+    deliveries = db.scalars(select(DeliveryMode).order_by(DeliveryMode.sort_order)).all()
+    fees = db.scalars(select(DeliveryFee).order_by(DeliveryFee.municipality)).all()
+    assistance = db.scalars(select(AssistanceFee).order_by(AssistanceFee.name)).all()
+    discounts = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
+    return {
+        "buyers": [{"id": row.id, "name": row.name, "email": row.email, "phone": row.phone} for row in buyers],
+        "materials": [{"id": row.id, "name": row.name, "selling_price": money(row.selling_price)} for row in materials],
+        "pages": [{"id": row.id, "name": row.name} for row in pages],
+        "payments": [{"id": row.id, "name": row.name, "active": row.active} for row in payments],
+        "deliveries": [{"id": row.id, "name": row.name} for row in deliveries],
+        "fees": [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in fees],
+        "assistance_fees": [{"id": row.id, "name": row.name, "fee": money(row.fee)} for row in assistance],
+        "discounts": [
+            {"id": row.id, "name": row.name, "kind": row.kind or "percent", "percent": money(row.percent), "amount": money(row.amount)}
+            for row in discounts
+        ],
+    }
+
+
 @router.get("/orders")
-def all_orders(db: Session = Depends(get_db)):
-    return [order_payload(order, include_admin_notes=True) for order in list_orders(db)]
+def all_orders(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
+    rows, total = list_order_page(db, page)
+    return page_result([order_payload(order, include_admin_notes=True) for order in rows], total, page)
 
 
 @router.post("/orders", status_code=201)

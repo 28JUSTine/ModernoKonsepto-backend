@@ -1,0 +1,192 @@
+"""Which tasks each role may open.
+
+The super admin can open everything. Other roles only open the tasks stored
+for them. Signup does not use this list; a new account is always a buyer.
+"""
+
+import re
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .models import AccessGrant, AccessRole
+
+PERMISSIONS = [
+    ("overview.view", "View overview"),
+    ("accounts.view", "View accounts"),
+    ("accounts.create", "Create accounts"),
+    ("accounts.update", "Update accounts"),
+    ("accounts.delete", "Delete accounts"),
+    ("materials.view", "View materials"),
+    ("materials.create", "Create materials"),
+    ("materials.update", "Update materials"),
+    ("materials.delete", "Delete materials"),
+    ("categories.view", "View categories"),
+    ("categories.create", "Create categories"),
+    ("categories.update", "Update categories"),
+    ("categories.delete", "Delete categories"),
+    ("fees.view", "View fees"),
+    ("fees.update", "Update fees"),
+    ("payments.view", "View payment modes"),
+    ("payments.update", "Update payment modes"),
+    ("pages.view", "View pages and delivery"),
+    ("pages.update", "Update pages and delivery"),
+    ("orders.view", "View sales orders"),
+    ("orders.create", "Create sales orders"),
+    ("orders.update", "Update sales orders"),
+    ("orders.purchase", "Purchase orders"),
+    ("reports.view", "View reports"),
+]
+
+PERMISSION_KEYS = {key for key, _label in PERMISSIONS}
+
+SALES_TASKS = ["orders.view", "orders.create", "orders.update"]
+PURCHASE_TASKS = ["orders.view", "orders.purchase"]
+ACCOUNTING_TASKS = ["reports.view"]
+
+# slug, name, locked, built_in, tasks
+DEFAULT_ROLES = [
+    ("super_admin", "Super admin", True, True, [key for key, _label in PERMISSIONS]),
+    ("sales_order", "Sales order", False, True, SALES_TASKS),
+    ("purchase_order", "Purchase order", False, True, PURCHASE_TASKS),
+    ("accounting", "Accounting", False, True, ACCOUNTING_TASKS),
+    ("buyer", "Buyer", True, True, []),
+]
+
+
+def grants_for(db: Session, slug: str) -> set[str]:
+    role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+    if not role:
+        return set()
+    rows = db.scalars(select(AccessGrant.permission).where(AccessGrant.role_id == role.id)).all()
+    return set(rows)
+
+
+def role_label(db: Session, slug: str) -> str:
+    role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+    return role.name if role else slug
+
+
+def seller_slugs(db: Session) -> set[str]:
+    """Roles that type a sales order, plus the super admin."""
+    slugs = {"super_admin"}
+    rows = db.scalars(
+        select(AccessRole.slug)
+        .join(AccessGrant, AccessGrant.role_id == AccessRole.id)
+        .where(AccessGrant.permission == "orders.create")
+    ).all()
+    slugs.update(rows)
+    return slugs
+
+
+def ensure_roles(db: Session) -> None:
+    """Add the starting roles once. Later edits on the Roles page are left alone."""
+    for index, (slug, name, locked, built_in, tasks) in enumerate(DEFAULT_ROLES):
+        role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+        if role:
+            continue
+        role = AccessRole(slug=slug, name=name, locked=locked, built_in=built_in, sort_order=index)
+        db.add(role)
+        db.flush()
+        for key in tasks:
+            db.add(AccessGrant(role_id=role.id, permission=key))
+    db.commit()
+
+
+def permission_for(path: str, method: str) -> str | None:
+    """The task required to open one admin address."""
+    if not path.startswith("/api/admin"):
+        return None
+    rest = path[len("/api/admin"):] or "/"
+    if rest == "/overview":
+        return "overview.view" if method == "GET" else None
+    if rest == "/order-form" or rest == "/buyers":
+        return "orders.view" if method == "GET" else None
+    if rest in {"/sellers", "/report-filters"} or rest.startswith("/reports"):
+        return "reports.view" if method == "GET" else None
+    if rest.startswith("/orders"):
+        if rest.endswith("/purchase-order.pdf"):
+            return "orders.purchase" if method == "GET" else None
+        if rest.endswith("/sales-order.pdf") or rest.endswith("/delivery-receipt.pdf"):
+            return "orders.update" if method == "GET" else None
+        if method == "GET":
+            return "orders.view"
+        if method == "POST":
+            return "orders.create"
+        if method == "PUT":
+            return "orders.update"
+        return None
+    if rest.startswith("/materials"):
+        if "template" in rest or rest.startswith("/materials/upload"):
+            return "materials.create" if method in {"GET", "POST"} else None
+        if method == "GET":
+            return "materials.view"
+        if method == "POST":
+            return "materials.create"
+        if method == "PUT":
+            return "materials.update"
+        if method == "DELETE":
+            return "materials.delete"
+        return None
+    if rest.startswith("/categories"):
+        return _by_method(method, "categories")
+    if rest.startswith("/accounts"):
+        return _by_method(method, "accounts")
+    if rest.startswith(("/discount-types", "/delivery-fees", "/assistance-fees")):
+        if method == "GET":
+            return "fees.view"
+        if method in {"POST", "PUT", "DELETE"}:
+            return "fees.update"
+        return None
+    if rest.startswith("/payment-modes"):
+        if method == "GET":
+            return "payments.view"
+        if method in {"POST", "PUT", "DELETE"}:
+            return "payments.update"
+        return None
+    if rest.startswith(("/page-names", "/delivery-modes")):
+        if method == "GET":
+            return "pages.view"
+        if method in {"POST", "PUT", "DELETE"}:
+            return "pages.update"
+        return None
+    return None
+
+
+def _by_method(method: str, area: str) -> str | None:
+    if method == "GET":
+        return f"{area}.view"
+    if method == "POST":
+        return f"{area}.create"
+    if method == "PUT":
+        return f"{area}.update"
+    if method == "DELETE":
+        return f"{area}.delete"
+    return None
+
+
+def slug_for(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    return (slug or "role")[:40]
+
+
+def unique_slug(db: Session, name: str) -> str:
+    base = slug_for(name)
+    slug = base
+    number = 2
+    while db.scalar(select(AccessRole).where(AccessRole.slug == slug)):
+        suffix = f"_{number}"
+        slug = f"{base[:40 - len(suffix)]}{suffix}"
+        number += 1
+    return slug
+
+
+def checked_permissions(keys: list[str]) -> list[str]:
+    cleaned = []
+    for key in keys:
+        if key not in PERMISSION_KEYS:
+            raise HTTPException(status_code=422, detail="Choose tasks from the list.")
+        if key not in cleaned:
+            cleaned.append(key)
+    return cleaned

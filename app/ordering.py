@@ -9,9 +9,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from .paging import PAGE_SIZE, clean_page
 from .models import (
     AssistanceFee,
     DeliveryFee,
@@ -44,23 +45,40 @@ def load_order(db: Session, order_id: int) -> SalesOrder | None:
     return db.scalar(query)
 
 
-def list_orders(db: Session, buyer_id: int | None = None) -> list[SalesOrder]:
-    query = (
-        select(SalesOrder)
-        .options(
-            joinedload(SalesOrder.buyer),
-            joinedload(SalesOrder.seller),
-            joinedload(SalesOrder.page_name),
-            joinedload(SalesOrder.payment_mode),
-            joinedload(SalesOrder.delivery_mode),
-            joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
-            joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
-        )
-        .order_by(SalesOrder.id.desc())
+def _order_options():
+    return (
+        joinedload(SalesOrder.buyer),
+        joinedload(SalesOrder.seller),
+        joinedload(SalesOrder.page_name),
+        joinedload(SalesOrder.payment_mode),
+        joinedload(SalesOrder.delivery_mode),
+        joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
+        joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
     )
+
+
+def list_orders(db: Session, buyer_id: int | None = None) -> list[SalesOrder]:
+    query = select(SalesOrder).options(*_order_options()).order_by(SalesOrder.id.desc())
     if buyer_id is not None:
         query = query.where(SalesOrder.buyer_id == buyer_id)
     return db.scalars(query).unique().all()
+
+
+def list_order_page(db: Session, page: int, buyer_id: int | None = None) -> tuple[list[SalesOrder], int]:
+    """Load one page of orders. Older pages stay unread until they are opened."""
+    page = clean_page(page)
+    count_query = select(func.count()).select_from(SalesOrder)
+    id_query = select(SalesOrder.id).order_by(SalesOrder.id.desc())
+    if buyer_id is not None:
+        count_query = count_query.where(SalesOrder.buyer_id == buyer_id)
+        id_query = id_query.where(SalesOrder.buyer_id == buyer_id)
+    total = db.scalar(count_query) or 0
+    ids = db.scalars(id_query.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)).all()
+    if not ids:
+        return [], total
+    rows = db.scalars(select(SalesOrder).options(*_order_options()).where(SalesOrder.id.in_(ids))).unique().all()
+    rows.sort(key=lambda order: order.id, reverse=True)
+    return rows, total
 
 
 def next_order_number(db: Session) -> str:
@@ -97,7 +115,7 @@ def lookup_assistance(db: Session, fee_id: int | None) -> tuple[int | None, Deci
 
 
 def apply_discount(db: Session, order: SalesOrder, discount_type_id: int | None) -> None:
-    """Take the selected percent off the goods, delivery fee, and assistance fee together."""
+    """Take the selected discount off the goods, delivery fee, and assistance fee together."""
     base = goods_total(order) + Decimal(order.delivery_fee) + Decimal(order.assistance_fee)
     if not discount_type_id:
         order.discount_type_id = None
@@ -108,8 +126,12 @@ def apply_discount(db: Session, order: SalesOrder, discount_type_id: int | None)
     row = db.get(DiscountType, discount_type_id)
     if not row:
         raise HTTPException(status_code=422, detail="Choose a discount from the list.")
-    percent = Decimal(row.percent)
-    amount = (base * percent / Decimal("100")).quantize(Decimal("0.01"))
+    if row.kind == "amount":
+        percent = Decimal("0.00")
+        amount = min(Decimal(row.amount), base).quantize(Decimal("0.01"))
+    else:
+        percent = Decimal(row.percent)
+        amount = (base * percent / Decimal("100")).quantize(Decimal("0.01"))
     order.discount_type_id = row.id
     order.discount_name = row.name
     order.discount_percent = percent

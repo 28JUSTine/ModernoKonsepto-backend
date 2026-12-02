@@ -12,6 +12,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from .access import seller_slugs
 from .models import PageName, PaymentMode, User
 from .ordering import goods_total, list_orders, order_total
 from .serialize import money
@@ -85,7 +86,7 @@ def checked_filters(
 
     if isinstance(filters.seller, int):
         user = db.get(User, filters.seller)
-        if not user or user.role not in {"super_admin", "sales_order"}:
+        if not user or user.role not in seller_slugs(db):
             raise HTTPException(status_code=422, detail="Choose a sales executive from the list.")
         filters.seller_label = user.name
     elif filters.seller == "none":
@@ -214,7 +215,7 @@ def build_report(db: Session, kind: str, filters: ReportFilters) -> dict:
         if not matches(order, filters):
             continue
         rows.append(accounting_row(order) if accounting else base_row(order))
-    rows.sort(key=lambda row: (row["date"], row["order_number"]))
+    rows.sort(key=lambda row: (row["date"], row["order_number"]), reverse=True)
     report = {
         "kind": kind,
         "summary": describe(filters),
