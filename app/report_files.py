@@ -17,7 +17,7 @@ SALES_COLUMNS = [
     ("page_name", "Page"),
     ("payment_mode", "Payment"),
     ("payment_status", "Payment status"),
-    ("goods_total", "Goods"),
+    ("goods_total", "Items"),
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
 ]
@@ -86,7 +86,7 @@ def excel_file(report: dict, notes: str = "") -> bytes:
     totals = report["totals"]
     sheet.append([])
     sheet.append(["Orders", totals["order_count"]])
-    sheet.append(["Goods", totals["goods_total"]])
+    sheet.append(["Items", totals["goods_total"]])
     sheet.append(["Delivery fee", totals["delivery_fee"]])
     sheet.append(["Total", totals["total"]])
     if report["kind"] == "accounting":
@@ -131,7 +131,7 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
     pdf.set_font("Helvetica", size=10)
     totals = report["totals"]
     pdf.cell(0, 6, f"Orders: {totals['order_count']}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Goods: {pesos(totals['goods_total'])}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Items: {pesos(totals['goods_total'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Delivery fee: {pesos(totals['delivery_fee'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Total: {pesos(totals['total'])}", new_x="LMARGIN", new_y="NEXT")
     if report["kind"] == "accounting":
