@@ -12,7 +12,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .access import ensure_roles
+from .access import ensure_quotation_tasks, ensure_roles
 from .config import ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD
 from .models import DeliveryMode, DiscountType, PageName, PaymentMode, User
 from .security import hash_password
@@ -83,6 +83,7 @@ def seed(db: Session) -> None:
         db.commit()
 
     ensure_roles(db)
+    ensure_quotation_tasks(db)
 
     if db.scalar(select(func.count()).select_from(DeliveryMode)) == 0:
         for index, name in enumerate(DELIVERY_MODES):

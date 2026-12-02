@@ -189,8 +189,15 @@ class SalesOrder(Base):
     customer_name: Mapped[str] = mapped_column(String(120), default="")
     # The email typed on the order. It may belong to a buyer account, or it may not.
     buyer_account: Mapped[str] = mapped_column(String(255), default="")
-    # paid or unpaid. Orders saved before this field existed are unpaid.
+    # order or quotation. A quotation is not a sale and has no receipt.
+    kind: Mapped[str] = mapped_column(String(20), default="order")
+    # paid, partial, or unpaid. This follows the balance, it is not chosen on its own.
     payment_status: Mapped[str] = mapped_column(String(20), default="unpaid")
+    # What is still owed. Blank or zero means paid. The same amount as the net total means not paid.
+    balance: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # materials, delivery, or order. The discount is taken from this part only.
+    discount_scope: Mapped[str] = mapped_column(String(20), default="order")
+    manual_discount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     first_name: Mapped[str] = mapped_column(String(80), default="")
     last_name: Mapped[str] = mapped_column(String(80), default="")
     middle_initial: Mapped[str] = mapped_column(String(10), default="")

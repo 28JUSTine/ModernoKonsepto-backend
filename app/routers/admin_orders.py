@@ -3,7 +3,7 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
-from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -49,30 +49,19 @@ class AdminOrderWrite(BaseModel):
     municipality: str = Field(min_length=2, max_length=120)
     assistance_fee_id: int | None = None
     discount_type_id: int | None = None
+    discount_scope: str = "order"
+    manual_discount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    balance: Decimal | None = Field(default=None, ge=0)
     admin_notes: str = Field(default="", max_length=2000)
-    payment_status: str
     items: list[OrderItemWrite] = Field(min_length=1)
 
-    @field_validator("payment_status")
+    @field_validator("discount_scope")
     @classmethod
-    def payment_status_choice(cls, value: str) -> str:
-        return clean_payment_status(value)
-
-
-class PaymentStatusWrite(BaseModel):
-    payment_status: str
-
-    @field_validator("payment_status")
-    @classmethod
-    def payment_status_choice(cls, value: str) -> str:
-        return clean_payment_status(value)
-
-
-def clean_payment_status(value: str) -> str:
-    cleaned = value.strip().lower()
-    if cleaned not in {"paid", "unpaid"}:
-        raise ValueError("Choose paid or not paid.")
-    return cleaned
+    def scope_choice(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"materials", "delivery", "order"}:
+            raise ValueError("Choose materials, delivery, or the whole order.")
+        return cleaned
 
 
 def pdf_download(filename: str, content: bytes) -> Response:
@@ -134,9 +123,33 @@ def order_form_lookups(db: Session = Depends(get_db)):
     }
 
 
+def save_fields(form: AdminOrderWrite) -> dict:
+    return {
+        "buyer_account": form.buyer_account,
+        "customer_name": form.customer_name,
+        "contact_number": form.contact_number,
+        "address": form.address,
+        "city": form.city,
+        "municipality": form.municipality,
+        "admin_notes": form.admin_notes,
+        "assistance_fee_id": form.assistance_fee_id,
+        "discount_type_id": form.discount_type_id,
+        "discount_scope": form.discount_scope,
+        "manual_discount": form.manual_discount,
+        "balance": form.balance,
+        "item_lines": [(item.material_id, item.quantity) for item in form.items],
+    }
+
+
 @router.get("/orders")
 def all_orders(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
-    rows, total = list_order_page(db, page)
+    rows, total = list_order_page(db, page, kind="order")
+    return page_result([order_payload(order, include_admin_notes=True) for order in rows], total, page)
+
+
+@router.get("/quotations")
+def all_quotations(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
+    rows, total = list_order_page(db, page, kind="quotation")
     return page_result([order_payload(order, include_admin_notes=True) for order in rows], total, page)
 
 
@@ -150,21 +163,32 @@ def create_sales_order(
         db,
         buyer=buyer_for_account(db, form.buyer_account),
         seller=seller,
-        customer_name=form.customer_name,
-        contact_number=form.contact_number,
-        address=form.address,
-        city=form.city,
         page=require_page_name(db, form.page_name_id),
         payment=require_payment_mode(db, form.payment_mode_id),
         delivery=require_delivery_mode(db, form.delivery_mode_id),
-        municipality=form.municipality,
         notes="",
-        admin_notes=form.admin_notes,
-        assistance_fee_id=form.assistance_fee_id,
-        discount_type_id=form.discount_type_id,
-        buyer_account=form.buyer_account,
-        payment_status=form.payment_status,
-        item_lines=[(item.material_id, item.quantity) for item in form.items],
+        kind="order",
+        **save_fields(form),
+    )
+    return order_payload(order, include_admin_notes=True)
+
+
+@router.post("/quotations", status_code=201)
+def create_quotation(
+    form: AdminOrderWrite,
+    db: Session = Depends(get_db),
+    seller: User = Depends(require_role),
+):
+    order = create_order(
+        db,
+        buyer=buyer_for_account(db, form.buyer_account),
+        seller=seller,
+        page=require_page_name(db, form.page_name_id),
+        payment=require_payment_mode(db, form.payment_mode_id),
+        delivery=require_delivery_mode(db, form.delivery_mode_id),
+        notes="",
+        kind="quotation",
+        **save_fields(form),
     )
     return order_payload(order, include_admin_notes=True)
 
@@ -174,14 +198,17 @@ def get_sales_order(order_id: int, db: Session = Depends(get_db)):
     return order_payload(saved_order(db, order_id), include_admin_notes=True)
 
 
-@router.patch("/orders/{order_id}/payment-status")
-def set_payment_status(order_id: int, form: PaymentStatusWrite, db: Session = Depends(get_db)):
-    """Change paid or not paid without rewriting the rest of the order."""
-    order = saved_order(db, order_id)
-    order.payment_status = form.payment_status
-    order.updated_at = datetime.now(timezone.utc)
-    db.commit()
-    return order_payload(load_order(db, order.id), include_admin_notes=True)
+def edit_saved(order, form: AdminOrderWrite, db: Session, seller: User):
+    return update_order(
+        db,
+        order,
+        buyer=buyer_for_account(db, form.buyer_account),
+        seller=seller,
+        page=require_page_name(db, form.page_name_id),
+        payment=require_payment_mode(db, form.payment_mode_id),
+        delivery=require_delivery_mode(db, form.delivery_mode_id),
+        **save_fields(form),
+    )
 
 
 @router.put("/orders/{order_id}")
@@ -192,32 +219,37 @@ def edit_sales_order(
     seller: User = Depends(require_role),
 ):
     order = saved_order(db, order_id)
-    saved = update_order(
-        db,
-        order,
-        buyer=buyer_for_account(db, form.buyer_account),
-        seller=seller,
-        customer_name=form.customer_name,
-        contact_number=form.contact_number,
-        address=form.address,
-        city=form.city,
-        page=require_page_name(db, form.page_name_id),
-        payment=require_payment_mode(db, form.payment_mode_id),
-        delivery=require_delivery_mode(db, form.delivery_mode_id),
-        municipality=form.municipality,
-        admin_notes=form.admin_notes,
-        assistance_fee_id=form.assistance_fee_id,
-        discount_type_id=form.discount_type_id,
-        buyer_account=form.buyer_account,
-        payment_status=form.payment_status,
-        item_lines=[(item.material_id, item.quantity) for item in form.items],
-    )
-    return order_payload(saved, include_admin_notes=True)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return order_payload(edit_saved(order, form, db, seller), include_admin_notes=True)
+
+
+@router.get("/quotations/{order_id}")
+def get_quotation(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind != "quotation":
+        raise HTTPException(status_code=404, detail="Quotation not found.")
+    return order_payload(order, include_admin_notes=True)
+
+
+@router.put("/quotations/{order_id}")
+def edit_quotation(
+    order_id: int,
+    form: AdminOrderWrite,
+    db: Session = Depends(get_db),
+    seller: User = Depends(require_role),
+):
+    order = saved_order(db, order_id)
+    if order.kind != "quotation":
+        raise HTTPException(status_code=404, detail="Quotation not found.")
+    return order_payload(edit_saved(order, form, db, seller), include_admin_notes=True)
 
 
 @router.get("/orders/{order_id}/delivery-receipt.pdf")
 def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no delivery receipt.")
     filename = f"{order.order_number}-delivery-receipt.pdf"
     return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=True))
 
@@ -225,6 +257,8 @@ def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
 @router.get("/orders/{order_id}/purchase-order.pdf")
 def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no purchase order.")
     filename = f"{order.order_number}-purchase-order.pdf"
     return pdf_download(filename, purchase_order_pdf(order))
 
@@ -232,5 +266,7 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
 @router.get("/orders/{order_id}/sales-order.pdf")
 def admin_sales_order_pdf(order_id: int, db: Session = Depends(get_db)):
     order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no sales order.")
     filename = f"{order.order_number}-sales-order.pdf"
     return pdf_download(filename, sales_order_pdf(order, include_admin_notes=True))

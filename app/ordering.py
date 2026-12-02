@@ -57,18 +57,19 @@ def _order_options():
     )
 
 
-def list_orders(db: Session, buyer_id: int | None = None) -> list[SalesOrder]:
+def list_orders(db: Session, buyer_id: int | None = None, kind: str = "order") -> list[SalesOrder]:
     query = select(SalesOrder).options(*_order_options()).order_by(SalesOrder.id.desc())
+    query = query.where(SalesOrder.kind == kind)
     if buyer_id is not None:
         query = query.where(SalesOrder.buyer_id == buyer_id)
     return db.scalars(query).unique().all()
 
 
-def list_order_page(db: Session, page: int, buyer_id: int | None = None) -> tuple[list[SalesOrder], int]:
+def list_order_page(db: Session, page: int, buyer_id: int | None = None, kind: str = "order") -> tuple[list[SalesOrder], int]:
     """Load one page of orders. Older pages stay unread until they are opened."""
     page = clean_page(page)
-    count_query = select(func.count()).select_from(SalesOrder)
-    id_query = select(SalesOrder.id).order_by(SalesOrder.id.desc())
+    count_query = select(func.count()).select_from(SalesOrder).where(SalesOrder.kind == kind)
+    id_query = select(SalesOrder.id).where(SalesOrder.kind == kind).order_by(SalesOrder.id.desc())
     if buyer_id is not None:
         count_query = count_query.where(SalesOrder.buyer_id == buyer_id)
         id_query = id_query.where(SalesOrder.buyer_id == buyer_id)
@@ -81,8 +82,7 @@ def list_order_page(db: Session, page: int, buyer_id: int | None = None) -> tupl
     return rows, total
 
 
-def next_order_number(db: Session) -> str:
-    prefix = "XIST"
+def next_order_number(db: Session, prefix: str = "XIST") -> str:
     existing = db.scalars(select(SalesOrder.order_number).where(SalesOrder.order_number.startswith(prefix))).all()
     highest = 0
     for number in existing:
@@ -114,28 +114,76 @@ def lookup_assistance(db: Session, fee_id: int | None) -> tuple[int | None, Deci
     return row.id, Decimal(row.fee)
 
 
-def apply_discount(db: Session, order: SalesOrder, discount_type_id: int | None) -> None:
-    """Take the selected discount off the goods, delivery fee, and assistance fee together."""
-    base = goods_total(order) + Decimal(order.delivery_fee) + Decimal(order.assistance_fee)
+def discount_base(order: SalesOrder, scope: str) -> Decimal:
+    goods = goods_total(order)
+    delivery = Decimal(order.delivery_fee)
+    assistance = Decimal(order.assistance_fee)
+    if scope == "materials":
+        return goods
+    if scope == "delivery":
+        return delivery
+    return goods + delivery + assistance
+
+
+def apply_discount(
+    db: Session,
+    order: SalesOrder,
+    discount_type_id: int | None,
+    scope: str = "order",
+    manual_amount: Decimal = Decimal("0.00"),
+) -> None:
+    """Take the chosen discount off materials, the delivery fee, or the whole order."""
+    if scope not in {"materials", "delivery", "order"}:
+        raise HTTPException(status_code=422, detail="Choose where the discount applies.")
+    base = discount_base(order, scope)
     if not discount_type_id:
         order.discount_type_id = None
         order.discount_name = ""
         order.discount_percent = Decimal("0.00")
-        order.discount_amount = Decimal("0.00")
-        return
-    row = db.get(DiscountType, discount_type_id)
-    if not row:
-        raise HTTPException(status_code=422, detail="Choose a discount from the list.")
-    if row.kind == "amount":
-        percent = Decimal("0.00")
-        amount = min(Decimal(row.amount), base).quantize(Decimal("0.01"))
+        amount = Decimal("0.00")
     else:
-        percent = Decimal(row.percent)
-        amount = (base * percent / Decimal("100")).quantize(Decimal("0.01"))
-    order.discount_type_id = row.id
-    order.discount_name = row.name
-    order.discount_percent = percent
-    order.discount_amount = amount
+        row = db.get(DiscountType, discount_type_id)
+        if not row:
+            raise HTTPException(status_code=422, detail="Choose a discount from the list.")
+        if row.kind == "amount":
+            percent = Decimal("0.00")
+            amount = min(Decimal(row.amount), base).quantize(Decimal("0.01"))
+        else:
+            percent = Decimal(row.percent)
+            amount = (base * percent / Decimal("100")).quantize(Decimal("0.01"))
+        order.discount_type_id = row.id
+        order.discount_name = row.name
+        order.discount_percent = percent
+    typed = Decimal(manual_amount or 0).quantize(Decimal("0.01"))
+    if typed < 0:
+        raise HTTPException(status_code=422, detail="The discount amount cannot be negative.")
+    remaining = base - amount
+    if remaining < 0:
+        remaining = Decimal("0.00")
+    typed = min(typed, remaining).quantize(Decimal("0.01"))
+    if typed > 0 and not order.discount_name:
+        order.discount_name = "Discount"
+    order.discount_scope = scope
+    order.manual_discount = typed
+    order.discount_amount = (amount + typed).quantize(Decimal("0.01"))
+
+
+def payment_status_for(balance: Decimal | None, net: Decimal) -> str:
+    """Blank or zero is paid. The same amount as the net total is not paid. Any other amount is partial."""
+    if balance is None or Decimal(balance) == 0:
+        return "paid"
+    owed = Decimal(balance).quantize(Decimal("0.01"))
+    if owed == net.quantize(Decimal("0.01")):
+        return "unpaid"
+    return "partial"
+
+
+def remember_balance(order: SalesOrder, balance: Decimal | None) -> None:
+    if balance is None:
+        order.balance = None
+    else:
+        order.balance = Decimal(balance).quantize(Decimal("0.01"))
+    order.payment_status = payment_status_for(order.balance, order_total(order))
 
 
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:
@@ -263,8 +311,12 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "page_name": order.page_name.name if order.page_name else None,
         "page_name_id": order.page_name_id,
         "customer_name": order.customer_name or (order.buyer.name if order.buyer else ""),
+        "kind": order.kind or "order",
         "buyer_account": order.buyer_account or (order.buyer.email if order.buyer else ""),
         "payment_status": order.payment_status or "unpaid",
+        "balance": None if order.balance is None else money(order.balance),
+        "discount_scope": order.discount_scope or "order",
+        "manual_discount": money(order.manual_discount),
         "first_name": order.first_name,
         "last_name": order.last_name,
         "middle_initial": order.middle_initial,
@@ -345,13 +397,18 @@ def create_order(
     assistance_fee_id: int | None = None,
     discount_type_id: int | None = None,
     buyer_account: str = "",
-    payment_status: str = "unpaid",
+    balance: Decimal | None = None,
+    discount_scope: str = "order",
+    manual_discount: Decimal = Decimal("0.00"),
+    kind: str = "order",
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
     written_name = customer_name.strip() or joined_name(first_name, middle_initial, last_name)
+    prefix = "QTN" if kind == "quotation" else "XIST"
     order = SalesOrder(
-        order_number=next_order_number(db),
+        order_number=next_order_number(db, prefix),
+        kind="quotation" if kind == "quotation" else "order",
         buyer_id=buyer.id if buyer else None,
         seller_id=seller.id if seller else None,
         page_name_id=page.id if page else None,
@@ -359,7 +416,7 @@ def create_order(
         delivery_mode_id=delivery.id if delivery else None,
         customer_name=written_name[:120],
         buyer_account=buyer_account.strip()[:255],
-        payment_status=payment_status,
+        payment_status="unpaid",
         first_name=first_name.strip(),
         last_name=last_name.strip(),
         middle_initial=middle_initial.strip(),
@@ -385,7 +442,8 @@ def create_order(
         item.order = order
         db.add(item)
     db.flush()
-    apply_discount(db, order, discount_type_id)
+    apply_discount(db, order, discount_type_id, discount_scope, manual_discount)
+    remember_balance(order, balance)
     db.commit()
     return load_order(db, order.id)
 
@@ -409,7 +467,9 @@ def update_order(
     address: str = "",
     city: str = "",
     buyer_account: str = "",
-    payment_status: str = "unpaid",
+    balance: Decimal | None = None,
+    discount_scope: str = "order",
+    manual_discount: Decimal = Decimal("0.00"),
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
@@ -420,7 +480,6 @@ def update_order(
     order.address = address.strip()
     order.city = city.strip()
     order.buyer_account = buyer_account.strip()[:255]
-    order.payment_status = payment_status
     order.page_name_id = page.id
     order.payment_mode_id = payment.id
     order.delivery_mode_id = delivery.id
@@ -435,6 +494,7 @@ def update_order(
     replace_items(db, order, line_items(db, item_lines))
     db.flush()
     db.expire(order, ["items"])
-    apply_discount(db, order, discount_type_id)
+    apply_discount(db, order, discount_type_id, discount_scope, manual_discount)
+    remember_balance(order, balance)
     db.commit()
     return load_order(db, order.id)

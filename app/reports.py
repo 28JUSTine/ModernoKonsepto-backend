@@ -160,6 +160,14 @@ def order_cost(order) -> Decimal | None:
     return total.quantize(Decimal("0.01"))
 
 
+def payment_label(status: str) -> str:
+    if status == "paid":
+        return "Paid"
+    if status == "partial":
+        return "Partially-Paid"
+    return "Not Paid"
+
+
 def base_row(order) -> dict:
     goods = goods_total(order)
     return {
@@ -169,7 +177,7 @@ def base_row(order) -> dict:
         "seller_name": order.seller.name if order.seller else "Not assigned",
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
-        "payment_status": "Paid" if order.payment_status == "paid" else "Not paid",
+        "payment_status": payment_label(order.payment_status),
         "goods_total": money(goods),
         "delivery_fee": money(order.delivery_fee),
         "total": money(order_total(order)),
