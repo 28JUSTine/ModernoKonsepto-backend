@@ -54,13 +54,17 @@ def customer_label(order: SalesOrder) -> str:
         return joined
     if order.customer_name.strip():
         return order.customer_name
-    return order.buyer.name
+    if order.buyer is not None:
+        return order.buyer.name
+    return "Customer"
 
 
 def contact_label(order: SalesOrder) -> str:
     if order.contact_number.strip():
         return order.contact_number
-    return order.buyer.phone
+    if order.buyer is not None:
+        return order.buyer.phone
+    return "-"
 
 
 def filled(value: str) -> str:
@@ -130,7 +134,7 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     delivery = order.delivery_mode.name if order.delivery_mode else "-"
     return [
         ("DR No.", order.order_number, "Page", page_label(order)),
-        ("Customer", customer_label(order), "Email", order.buyer.email),
+        ("Customer", customer_label(order), "Email", order.buyer.email if order.buyer else "-"),
         ("Contact", contact_label(order), "Contact 2", filled(order.contact_number_2)),
         ("Address", filled(order.address), "City", filled(order.city)),
         ("Provincial", filled(order.province), "Municipality", filled(order.municipality)),

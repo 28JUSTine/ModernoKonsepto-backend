@@ -64,15 +64,14 @@ def list_orders(db: Session, buyer_id: int | None = None) -> list[SalesOrder]:
 
 
 def next_order_number(db: Session) -> str:
-    year = date.today().year
-    prefix = f"MK-{year}-"
+    prefix = "XIST"
     existing = db.scalars(select(SalesOrder.order_number).where(SalesOrder.order_number.startswith(prefix))).all()
     highest = 0
     for number in existing:
         tail = number[len(prefix):]
         if tail.isdigit():
             highest = max(highest, int(tail))
-    return f"{prefix}{highest + 1:04d}"
+    return f"{prefix}{highest + 1:08d}"
 
 
 def lookup_fee(db: Session, municipality: str) -> tuple[str, Decimal]:
@@ -222,7 +221,9 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "order_number": order.order_number,
         "status": order.status,
         "created_at": order.created_at.isoformat(),
-        "buyer": {
+        "buyer": None
+        if order.buyer is None
+        else {
             "id": order.buyer.id,
             "name": order.buyer.name,
             "email": order.buyer.email,
@@ -231,7 +232,7 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "seller_name": order.seller.name if order.seller else None,
         "page_name": order.page_name.name if order.page_name else None,
         "page_name_id": order.page_name_id,
-        "customer_name": order.customer_name or order.buyer.name,
+        "customer_name": order.customer_name or (order.buyer.name if order.buyer else ""),
         "first_name": order.first_name,
         "last_name": order.last_name,
         "middle_initial": order.middle_initial,
@@ -289,7 +290,7 @@ def joined_name(first_name: str, middle_initial: str, last_name: str) -> str:
 def create_order(
     db: Session,
     *,
-    buyer: User,
+    buyer: User | None,
     seller: User | None,
     page: PageName | None,
     payment: PaymentMode,
@@ -317,7 +318,7 @@ def create_order(
     written_name = customer_name.strip() or joined_name(first_name, middle_initial, last_name)
     order = SalesOrder(
         order_number=next_order_number(db),
-        buyer_id=buyer.id,
+        buyer_id=buyer.id if buyer else None,
         seller_id=seller.id if seller else None,
         page_name_id=page.id if page else None,
         payment_mode_id=payment.id,
@@ -357,7 +358,7 @@ def update_order(
     db: Session,
     order: SalesOrder,
     *,
-    buyer: User,
+    buyer: User | None,
     seller: User,
     page: PageName,
     payment: PaymentMode,
@@ -367,11 +368,21 @@ def update_order(
     item_lines: list[tuple],
     assistance_fee_id: int | None = None,
     discount_type_id: int | None = None,
+    customer_name: str = "",
+    contact_number: str = "",
+    address: str = "",
+    city: str = "",
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
-    order.buyer_id = buyer.id
+    order.buyer_id = buyer.id if buyer else None
     order.seller_id = seller.id
+    if customer_name.strip():
+        order.customer_name = customer_name.strip()
+    if contact_number.strip():
+        order.contact_number = contact_number.strip()
+    order.address = address.strip()
+    order.city = city.strip()
     order.page_name_id = page.id
     order.payment_mode_id = payment.id
     order.delivery_mode_id = delivery.id

@@ -92,10 +92,71 @@ def require_user(user: User | None = Depends(get_current_user)) -> User:
 
 
 def require_admin(user: User = Depends(require_user)) -> User:
-    # Hiding the admin link is not enough. Buyers are rejected here too.
-    if user.role != "admin":
-        raise HTTPException(status_code=403, detail="This is only available to admins.")
+    # Hiding the admin link is not enough. Other roles are rejected here too.
+    if user.role != "super_admin":
+        raise HTTPException(status_code=403, detail="This is only available to the super admin.")
     return user
+
+
+def require_role(request: Request, user: User = Depends(require_user)) -> User:
+    """Let each staff role open only its own work. The super admin can open all of it."""
+    if user.role == "super_admin":
+        return user
+    path = request.url.path
+    method = request.method
+    if user.role == "sales_order" and _sales_allowed(path, method):
+        return user
+    if user.role == "purchase_order" and _purchase_allowed(path, method):
+        return user
+    if user.role == "accounting" and _accounting_allowed(path, method):
+        return user
+    raise HTTPException(status_code=403, detail="This is only available to that role.")
+
+
+def _sales_allowed(path: str, method: str) -> bool:
+    if "purchase-order.pdf" in path:
+        return False
+    if method == "GET" and path.removeprefix("/api/admin") in {
+        "/materials",
+        "/page-names",
+        "/payment-modes",
+        "/delivery-modes",
+        "/delivery-fees",
+        "/assistance-fees",
+        "/discount-types",
+    }:
+        return True
+    return path.startswith("/api/admin/orders") or path.startswith("/api/admin/buyers")
+
+
+def _purchase_allowed(path: str, method: str) -> bool:
+    if method != "GET":
+        return False
+    if path.endswith("/purchase-order.pdf"):
+        return True
+    if path.rstrip("/") == "/api/admin/orders":
+        return True
+    remainder = path.removeprefix("/api/admin/orders/")
+    if remainder.isdigit():
+        return True
+    return path.removeprefix("/api/admin") in {
+        "/materials",
+        "/page-names",
+        "/payment-modes",
+        "/delivery-modes",
+        "/delivery-fees",
+        "/assistance-fees",
+        "/discount-types",
+        "/buyers",
+    }
+
+
+def _accounting_allowed(path: str, method: str) -> bool:
+    if method != "GET":
+        return False
+    if path.startswith("/api/admin/reports"):
+        return True
+    return path in {"/api/admin/sellers", "/api/admin/page-names", "/api/admin/payment-modes"}
 
 
 def user_payload(user: User) -> dict:

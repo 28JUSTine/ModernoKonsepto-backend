@@ -22,7 +22,7 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # "admin" can see costs, fees setup, and sales. "buyer" cannot.
+    # super_admin, sales_order, purchase_order, accounting, or buyer.
     role: Mapped[str] = mapped_column(String(20), index=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
@@ -157,6 +157,10 @@ class PageName(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(80), unique=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
+    city: Mapped[str] = mapped_column(String(120), default="")
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    messenger_url: Mapped[str] = mapped_column(String(300), default="")
     sort_order: Mapped[int] = mapped_column(default=0)
 
 
@@ -169,13 +173,13 @@ class DeliveryMode(Base):
 
 
 class SalesOrder(Base):
-    """A sale. The buyer fills the sales order. An admin can still record one."""
+    """A sale. The sales order role types the customer and the materials."""
 
     __tablename__ = "sales_orders"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_number: Mapped[str] = mapped_column(String(40), unique=True)
-    buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    buyer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     page_name_id: Mapped[int | None] = mapped_column(ForeignKey("page_names.id"), nullable=True)
     payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
@@ -207,7 +211,7 @@ class SalesOrder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
-    buyer: Mapped[User] = relationship(foreign_keys=[buyer_id])
+    buyer: Mapped[User | None] = relationship(foreign_keys=[buyer_id])
     seller: Mapped[User | None] = relationship(foreign_keys=[seller_id])
     page_name: Mapped[PageName | None] = relationship()
     payment_mode: Mapped[PaymentMode] = relationship()

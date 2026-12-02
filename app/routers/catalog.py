@@ -5,13 +5,15 @@ quantity estimate. They never include cost or stock. Delivery fees require login
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode
-from ..security import require_user
-from ..serialize import money, public_category, public_material
+from ..places import nearest_pages
+from ..security import get_current_user, require_user
+from ..serialize import material_for_viewer, money, public_category
 from ..storage import load_data
 
 router = APIRouter(prefix="/api", tags=["catalog"])
@@ -50,14 +52,42 @@ def get_category(slug: str, db: Session = Depends(get_db)):
     return public_category(category, count)
 
 
+class LocationQuery(BaseModel):
+    location: str = Field(min_length=2, max_length=160)
+
+
+def _products(db: Session, include_prices: bool) -> list[dict]:
+    return [material_for_viewer(item, include_prices) for item in _materials(db)]
+
+
+@router.post("/quotation-pages")
+def quotation_pages(form: LocationQuery, db: Session = Depends(get_db)):
+    pages = nearest_pages(db, form.location.strip())
+    if not pages:
+        raise HTTPException(
+            status_code=404,
+            detail="No page is close to that location. Try a city such as Bacoor, San Juan, or San Mateo.",
+        )
+    return [
+        {
+            "id": page.id,
+            "name": page.name,
+            "city": page.city or "",
+            "messenger_url": page.messenger_url or "",
+        }
+        for page in pages
+    ]
+
+
 @router.get("/products")
 def list_products(
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
     category: str | None = None,
     q: str | None = Query(default=None, max_length=100),
     featured: bool | None = None,
 ):
-    products = [public_material(item) for item in _materials(db)]
+    products = _products(db, include_prices=user is not None)
     if category:
         products = [item for item in products if item["category"] == category]
     if featured is not None:
@@ -75,8 +105,8 @@ def list_products(
 
 
 @router.get("/products/{slug}")
-def get_product(slug: str, db: Session = Depends(get_db)):
-    products = [public_material(item) for item in _materials(db)]
+def get_product(slug: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    products = _products(db, include_prices=user is not None)
     product = next((item for item in products if item["slug"] == slug), None)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")

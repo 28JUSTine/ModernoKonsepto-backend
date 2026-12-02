@@ -14,16 +14,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..documents import delivery_receipt_pdf, sales_order_pdf
 from ..models import User
-from ..ordering import (
-    create_order,
-    list_orders,
-    load_order,
-    material_by_slug,
-    order_payload,
-    require_delivery_mode,
-    require_page_name,
-    require_payment_mode,
-)
+from ..ordering import list_orders, load_order, order_payload
 from ..security import require_user
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -78,45 +69,7 @@ def my_orders(db: Session = Depends(get_db), user: User = Depends(require_user))
 
 @router.post("", status_code=201)
 def place_order(form: BuyerOrderWrite, db: Session = Depends(get_db), user: User = Depends(require_user)):
-    if user.role != "buyer":
-        raise HTTPException(status_code=422, detail="Use a buyer account to place an order. Admins record sales from the admin form.")
-    if len(form.items) > 20:
-        raise HTTPException(status_code=422, detail="A sales order can list up to 20 materials.")
-    payment = require_payment_mode(db, form.payment_mode_id)
-    delivery = require_delivery_mode(db, form.delivery_mode_id)
-    page = require_page_name(db, form.page_name_id) if form.page_name_id else None
-    item_lines = []
-    for row in form.items:
-        material = material_by_slug(db, row.material_slug.strip())
-        alternate_id = None
-        if row.alternate_slug.strip():
-            alternate = material_by_slug(db, row.alternate_slug.strip())
-            alternate_id = alternate.id
-        item_lines.append((material.id, row.quantity, alternate_id))
-    order = create_order(
-        db,
-        buyer=user,
-        seller=None,
-        page=page,
-        payment=payment,
-        delivery=delivery,
-        municipality=form.municipality,
-        notes=form.notes,
-        item_lines=item_lines,
-        address=form.address,
-        first_name=form.first_name,
-        last_name=form.last_name,
-        middle_initial=form.middle_initial,
-        contact_number=form.contact_number,
-        contact_number_2=form.contact_number_2,
-        city=form.city,
-        province=form.province,
-        delivery_date=form.delivery_date,
-        needs_assistance=form.needs_assistance,
-        assistance_fee_id=form.assistance_fee_id,
-        discount_type_id=form.discount_type_id,
-    )
-    return order_payload(order)
+    raise HTTPException(status_code=403, detail="Sales orders are entered by the sales order account.")
 
 
 @router.get("/{order_id}")

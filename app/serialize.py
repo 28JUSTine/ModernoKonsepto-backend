@@ -27,6 +27,15 @@ def public_category(category: Category, product_count: int) -> dict:
     }
 
 
+def material_for_viewer(material: Material, include_prices: bool) -> dict:
+    data = public_material(material)
+    if include_prices:
+        return data
+    data["price"] = None
+    data["selling_price"] = None
+    return data
+
+
 def public_material(material: Material) -> dict:
     return {
         "slug": material.slug,

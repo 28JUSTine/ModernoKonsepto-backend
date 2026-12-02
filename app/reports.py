@@ -85,7 +85,7 @@ def checked_filters(
 
     if isinstance(filters.seller, int):
         user = db.get(User, filters.seller)
-        if not user or user.role != "admin":
+        if not user or user.role not in {"super_admin", "sales_order"}:
             raise HTTPException(status_code=422, detail="Choose a sales executive from the list.")
         filters.seller_label = user.name
     elif filters.seller == "none":
@@ -164,7 +164,7 @@ def base_row(order) -> dict:
     return {
         "date": sold_on(order.created_at).isoformat(),
         "order_number": order.order_number,
-        "buyer_name": order.buyer.name,
+        "buyer_name": order.customer_name or (order.buyer.name if order.buyer else "Customer"),
         "seller_name": order.seller.name if order.seller else "Not assigned",
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
