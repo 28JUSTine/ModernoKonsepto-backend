@@ -110,9 +110,20 @@ def require_role(
     # Every staff role can open its own overview. The numbers are limited to that role.
     if user.role != "buyer" and request.method == "GET" and request.url.path.rstrip("/").endswith("/overview"):
         return user
+    grants = grants_for(db, user.role)
     needed = permission_for(request.url.path, request.method)
-    if needed and needed in grants_for(db, user.role):
+    if needed and needed in grants:
         return user
+    # The order form is shared by orders and quotations.
+    path = request.url.path
+    if request.method == "GET" and path.rstrip("/").endswith("/order-form"):
+        if grants & {"orders.view", "quotations.view"}:
+            return user
+    # One detail page opens either an order or a quotation.
+    detail = path.rstrip("/").rsplit("/", 1)[-1]
+    if request.method == "GET" and "/orders/" in path and detail.isdigit():
+        if grants & {"orders.view", "quotations.view"}:
+            return user
     raise HTTPException(status_code=403, detail="This is only available to that role.")
 
 

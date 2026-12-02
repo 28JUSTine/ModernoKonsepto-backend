@@ -32,18 +32,29 @@ PERMISSIONS = [
     ("payments.update", "Update payment modes"),
     ("pages.view", "View pages and delivery"),
     ("pages.update", "Update pages and delivery"),
-    ("orders.view", "View sales orders"),
-    ("orders.create", "Create sales orders"),
-    ("orders.update", "Update sales orders"),
-    ("orders.purchase", "Purchase orders"),
+    ("orders.view", "View orders"),
+    ("orders.create", "Create orders"),
+    ("orders.update", "Update orders"),
+    ("orders.purchase", "Generate purchase orders"),
+    ("quotations.view", "View quotations"),
+    ("quotations.create", "Create quotations"),
+    ("quotations.update", "Update quotations"),
     ("reports.view", "View reports"),
 ]
 
 PERMISSION_KEYS = {key for key, _label in PERMISSIONS}
 
-SALES_TASKS = ["orders.view", "orders.create", "orders.update"]
+SALES_TASKS = [
+    "orders.view",
+    "orders.create",
+    "orders.update",
+    "quotations.view",
+    "quotations.create",
+    "quotations.update",
+]
 PURCHASE_TASKS = ["orders.view", "orders.purchase"]
 ACCOUNTING_TASKS = ["reports.view"]
+QUOTATION_TASKS = ["quotations.view", "quotations.create", "quotations.update"]
 
 # slug, name, locked, built_in, tasks
 DEFAULT_ROLES = [
@@ -94,6 +105,19 @@ def ensure_roles(db: Session) -> None:
     db.commit()
 
 
+def ensure_quotation_tasks(db: Session) -> None:
+    """Give quotation work to the sales order and super admin roles when it is missing."""
+    for slug in ("super_admin", "sales_order"):
+        role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+        if not role:
+            continue
+        current = grants_for(db, slug)
+        for key in QUOTATION_TASKS:
+            if key not in current:
+                db.add(AccessGrant(role_id=role.id, permission=key))
+    db.commit()
+
+
 def permission_for(path: str, method: str) -> str | None:
     """The task required to open one admin address."""
     if not path.startswith("/api/admin"):
@@ -103,6 +127,14 @@ def permission_for(path: str, method: str) -> str | None:
         return "overview.view" if method == "GET" else None
     if rest == "/order-form" or rest == "/buyers":
         return "orders.view" if method == "GET" else None
+    if rest == "/quotations" or rest.startswith("/quotations/"):
+        if method == "GET":
+            return "quotations.view"
+        if method == "POST":
+            return "quotations.create"
+        if method == "PUT":
+            return "quotations.update"
+        return None
     if rest in {"/sellers", "/report-filters"} or rest.startswith("/reports"):
         return "reports.view" if method == "GET" else None
     if rest.startswith("/orders"):

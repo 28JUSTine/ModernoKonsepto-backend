@@ -14,6 +14,7 @@ from .models import (
     Material,
     PageName,
     PaymentMode,
+    SalesOrder,
     User,
 )
 from .ordering import list_orders, order_total
@@ -113,6 +114,8 @@ def build_role_overview(db: Session, permissions: set[str]) -> dict:
             "money": True,
             "rows": numbers()["sales_by_month"],
         })
+    if "quotations.view" in allowed:
+        add_card("quotations", "Quotations", count_kind(db, "quotation"), "/admin/orders/quotations")
     if "accounts.view" in allowed:
         add_card("accounts", "Accounts", count_rows(db, User), "/admin/accounts")
     if "materials.view" in allowed:
@@ -186,6 +189,10 @@ def sold_on_now() -> date:
 
 def count_rows(db: Session, model) -> int:
     return db.scalar(select(func.count()).select_from(model)) or 0
+
+
+def count_kind(db: Session, kind: str) -> int:
+    return db.scalar(select(func.count()).select_from(SalesOrder).where(SalesOrder.kind == kind)) or 0
 
 
 def role_counts(db: Session) -> dict:
