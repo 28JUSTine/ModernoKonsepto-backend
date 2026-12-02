@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -23,10 +23,10 @@ from ..models import (
     SalesOrderItem,
 )
 from ..overview import build_overview
-from ..security import require_admin
+from ..security import require_role
 from ..serialize import admin_material, money
 
-router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_role)])
 
 
 class MaterialWrite(BaseModel):
@@ -106,6 +106,35 @@ def _materials(db: Session):
 @router.get("/materials")
 def list_materials(db: Session = Depends(get_db)):
     return [admin_material(row) for row in _materials(db)]
+
+
+@router.get("/materials/template.xlsx")
+def material_template():
+    from fastapi.responses import Response
+
+    from ..material_sheet import template_bytes
+
+    return Response(
+        content=template_bytes(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="materials-template.xlsx"'},
+    )
+
+
+@router.post("/materials/upload")
+async def upload_materials(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    from ..material_sheet import apply_sheet
+
+    name = (file.filename or "").lower()
+    if not name.endswith(".xlsx"):
+        raise HTTPException(status_code=422, detail="Upload an Excel file ending in .xlsx.")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Keep the Excel file under 5 MB.")
+    try:
+        return apply_sheet(db, content)
+    except Exception:
+        raise HTTPException(status_code=422, detail="That Excel file could not be read.")
 
 
 @router.get("/materials/{material_id}")
@@ -400,7 +429,18 @@ def delete_payment_mode(mode_id: int, db: Session = Depends(get_db)):
 @router.get("/page-names")
 def list_page_names(db: Session = Depends(get_db)):
     rows = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
-    return [{"id": row.id, "slug": row.slug, "name": row.name} for row in rows]
+    return [
+        {
+            "id": row.id,
+            "slug": row.slug,
+            "name": row.name,
+            "city": row.city or "",
+            "latitude": float(row.latitude) if row.latitude is not None else None,
+            "longitude": float(row.longitude) if row.longitude is not None else None,
+            "messenger_url": row.messenger_url or "",
+        }
+        for row in rows
+    ]
 
 
 @router.get("/delivery-modes")

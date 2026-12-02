@@ -40,6 +40,14 @@ PAYMENT_MODES = [
 ]
 
 PAGE_NAMES = ["Inno Woods", "Ayos Bahay", "Moderno", "Luxe Ceiling"]
+# Real store points. A page keeps a city an admin already typed.
+PAGE_PLACES = {
+    "ayos bahay": ("Bacoor, Cavite", Decimal("14.380891"), Decimal("120.994530")),
+    "luxe ceiling": ("San Juan, Manila", Decimal("14.597119"), Decimal("121.041252")),
+    "inno woods": ("San Mateo, Rizal", Decimal("14.691224"), Decimal("121.117095")),
+    "moderno": ("San Mateo, Rizal", Decimal("14.691224"), Decimal("121.117095")),
+    "moderno konsepto": ("San Mateo, Rizal", Decimal("14.691224"), Decimal("121.117095")),
+}
 DELIVERY_MODES = ["In-house", "3rd Party", "Pick Up"]
 # Starting rates. An admin can change the percent on the Fees page.
 DISCOUNT_TYPES = [("PWD", Decimal("20.00")), ("Senior", Decimal("20.00"))]
@@ -61,6 +69,13 @@ def seed(db: Session) -> None:
             db.add(PageName(slug=slugify(name), name=name, sort_order=index))
         db.commit()
 
+    for page in db.scalars(select(PageName)).all():
+        place = PAGE_PLACES.get(page.name.casefold())
+        if not place or page.city:
+            continue
+        page.city, page.latitude, page.longitude = place
+    db.commit()
+
     if db.scalar(select(func.count()).select_from(DiscountType)) == 0:
         for name, percent in DISCOUNT_TYPES:
             db.add(DiscountType(name=name, percent=percent))
@@ -71,11 +86,11 @@ def seed(db: Session) -> None:
             db.add(DeliveryMode(name=name, sort_order=index))
         db.commit()
 
-    admin = db.scalar(select(User).where(User.role == "admin"))
+    admin = db.scalar(select(User).where(User.role == "super_admin"))
     if not admin:
         db.add(
             User(
-                role="admin",
+                role="super_admin",
                 name=ADMIN_NAME,
                 email=ADMIN_EMAIL.lower(),
                 phone="09000000000",

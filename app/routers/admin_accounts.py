@@ -38,8 +38,8 @@ class AccountWrite(BaseModel):
     @field_validator("role")
     @classmethod
     def role_is_known(cls, value: str) -> str:
-        if value not in {"admin", "buyer"}:
-            raise ValueError("Choose admin or buyer.")
+        if value not in {"super_admin", "sales_order", "purchase_order", "accounting", "buyer"}:
+            raise ValueError("Choose a role from the list.")
         return value
 
 
@@ -62,15 +62,15 @@ def email_taken(db: Session, email: str, ignore_id: int | None) -> bool:
 
 
 def admin_count(db: Session) -> int:
-    return db.scalar(select(func.count()).select_from(User).where(User.role == "admin")) or 0
+    return db.scalar(select(func.count()).select_from(User).where(User.role == "super_admin")) or 0
 
 
 def apply_fields(user: User, form: AccountWrite, db: Session) -> None:
     email = form.email.lower()
     if email_taken(db, email, user.id):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
-    if user.id and user.role == "admin" and form.role != "admin" and admin_count(db) <= 1:
-        raise HTTPException(status_code=409, detail="Keep at least one admin account.")
+    if user.id and user.role == "super_admin" and form.role != "super_admin" and admin_count(db) <= 1:
+        raise HTTPException(status_code=409, detail="Keep at least one super admin account.")
     user.name = form.name.strip()
     user.email = email
     user.phone = form.phone.strip()
@@ -151,8 +151,8 @@ def delete_account(
         raise HTTPException(status_code=404, detail="Account not found.")
     if user.id == current.id:
         raise HTTPException(status_code=409, detail="You can't delete the account you are using.")
-    if user.role == "admin" and admin_count(db) <= 1:
-        raise HTTPException(status_code=409, detail="Keep at least one admin account.")
+    if user.role == "super_admin" and admin_count(db) <= 1:
+        raise HTTPException(status_code=409, detail="Keep at least one super admin account.")
     used = db.scalar(
         select(func.count())
         .select_from(SalesOrder)

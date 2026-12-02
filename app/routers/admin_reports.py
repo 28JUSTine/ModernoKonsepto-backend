@@ -11,9 +11,9 @@ from ..database import get_db
 from ..models import User
 from ..report_files import excel_file, pdf_file
 from ..reports import build_report, checked_filters
-from ..security import require_admin
+from ..security import require_role
 
-router = APIRouter(prefix="/api/admin", tags=["admin-reports"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/admin", tags=["admin-reports"], dependencies=[Depends(require_role)])
 
 
 def load_report(
@@ -52,7 +52,9 @@ def file_response(filename: str, content: bytes, media_type: str) -> Response:
 
 @router.get("/sellers")
 def list_sellers(db: Session = Depends(get_db)):
-    rows = db.scalars(select(User).where(User.role == "admin").order_by(User.name)).all()
+    rows = db.scalars(
+        select(User).where(User.role.in_(["super_admin", "sales_order"])).order_by(User.name)
+    ).all()
     return [{"id": row.id, "name": row.name} for row in rows]
 
 

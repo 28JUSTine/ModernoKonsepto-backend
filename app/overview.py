@@ -76,7 +76,14 @@ def count_rows(db: Session, model) -> int:
 def role_counts(db: Session) -> dict:
     rows = db.execute(select(User.role, func.count()).group_by(User.role)).all()
     counts = {role: count for role, count in rows}
-    return {"admin": counts.get("admin", 0), "buyer": counts.get("buyer", 0)}
+    return {
+        "admin": counts.get("super_admin", 0),
+        "super_admin": counts.get("super_admin", 0),
+        "sales_order": counts.get("sales_order", 0),
+        "purchase_order": counts.get("purchase_order", 0),
+        "accounting": counts.get("accounting", 0),
+        "buyer": counts.get("buyer", 0),
+    }
 
 
 def labeled_counts(db: Session, model, counts: Counter, empty_label: str | None) -> list[dict]:

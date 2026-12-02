@@ -23,9 +23,9 @@ from ..ordering import (
     require_payment_mode,
     update_order,
 )
-from ..security import require_admin
+from ..security import require_role
 
-router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Depends(require_role)])
 
 
 class OrderItemWrite(BaseModel):
@@ -34,7 +34,11 @@ class OrderItemWrite(BaseModel):
 
 
 class AdminOrderWrite(BaseModel):
-    buyer_id: int
+    buyer_id: int | None = None
+    customer_name: str = Field(min_length=2, max_length=120)
+    contact_number: str = Field(default="", max_length=30)
+    address: str = Field(default="", max_length=300)
+    city: str = Field(default="", max_length=80)
     page_name_id: int
     payment_mode_id: int
     delivery_mode_id: int
@@ -75,12 +79,16 @@ def all_orders(db: Session = Depends(get_db)):
 def create_sales_order(
     form: AdminOrderWrite,
     db: Session = Depends(get_db),
-    seller: User = Depends(require_admin),
+    seller: User = Depends(require_role),
 ):
     order = create_order(
         db,
-        buyer=require_buyer(db, form.buyer_id),
+        buyer=require_buyer(db, form.buyer_id) if form.buyer_id else None,
         seller=seller,
+        customer_name=form.customer_name,
+        contact_number=form.contact_number,
+        address=form.address,
+        city=form.city,
         page=require_page_name(db, form.page_name_id),
         payment=require_payment_mode(db, form.payment_mode_id),
         delivery=require_delivery_mode(db, form.delivery_mode_id),
@@ -104,14 +112,18 @@ def edit_sales_order(
     order_id: int,
     form: AdminOrderWrite,
     db: Session = Depends(get_db),
-    seller: User = Depends(require_admin),
+    seller: User = Depends(require_role),
 ):
     order = saved_order(db, order_id)
     saved = update_order(
         db,
         order,
-        buyer=require_buyer(db, form.buyer_id),
+        buyer=require_buyer(db, form.buyer_id) if form.buyer_id else None,
         seller=seller,
+        customer_name=form.customer_name,
+        contact_number=form.contact_number,
+        address=form.address,
+        city=form.city,
         page=require_page_name(db, form.page_name_id),
         payment=require_payment_mode(db, form.payment_mode_id),
         delivery=require_delivery_mode(db, form.delivery_mode_id),

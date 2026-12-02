@@ -24,6 +24,14 @@ class NameWrite(BaseModel):
     name: str = Field(min_length=2, max_length=80)
 
 
+class PageWrite(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    city: str = Field(default="", max_length=120)
+    latitude: float | None = None
+    longitude: float | None = None
+    messenger_url: str = Field(default="", max_length=300)
+
+
 def slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "item"
@@ -45,6 +53,25 @@ def name_taken(db: Session, model, name: str, ignore_id: int | None = None) -> b
     rows = db.scalars(select(model)).all()
     needle = name.casefold()
     return any(row.name.casefold() == needle and row.id != ignore_id for row in rows)
+
+
+def page_payload(row: PageName) -> dict:
+    return {
+        "id": row.id,
+        "slug": row.slug,
+        "name": row.name,
+        "city": row.city or "",
+        "latitude": float(row.latitude) if row.latitude is not None else None,
+        "longitude": float(row.longitude) if row.longitude is not None else None,
+        "messenger_url": row.messenger_url or "",
+    }
+
+
+def apply_page(row: PageName, form: PageWrite) -> None:
+    row.city = form.city.strip()
+    row.latitude = form.latitude
+    row.longitude = form.longitude
+    row.messenger_url = form.messenger_url.strip()
 
 
 def next_sort(db: Session, model) -> int:
@@ -129,19 +156,20 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/page-names", status_code=201)
-def create_page_name(form: NameWrite, db: Session = Depends(get_db)):
+def create_page_name(form: PageWrite, db: Session = Depends(get_db)):
     name = form.name.strip()
     if name_taken(db, PageName, name):
         raise HTTPException(status_code=409, detail="That page already exists.")
     row = PageName(slug=unique_slug(db, PageName, name), name=name, sort_order=next_sort(db, PageName))
+    apply_page(row, form)
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "slug": row.slug, "name": row.name}
+    return page_payload(row)
 
 
 @router.put("/page-names/{page_id}")
-def update_page_name(page_id: int, form: NameWrite, db: Session = Depends(get_db)):
+def update_page_name(page_id: int, form: PageWrite, db: Session = Depends(get_db)):
     row = db.get(PageName, page_id)
     if not row:
         raise HTTPException(status_code=404, detail="Page not found.")
@@ -150,8 +178,9 @@ def update_page_name(page_id: int, form: NameWrite, db: Session = Depends(get_db
         raise HTTPException(status_code=409, detail="That page already exists.")
     row.name = name
     row.slug = unique_slug(db, PageName, name, ignore_id=row.id)
+    apply_page(row, form)
     db.commit()
-    return {"id": row.id, "slug": row.slug, "name": row.name}
+    return page_payload(row)
 
 
 @router.delete("/page-names/{page_id}", status_code=204)
