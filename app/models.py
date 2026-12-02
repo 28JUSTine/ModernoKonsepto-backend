@@ -22,8 +22,8 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # super_admin, sales_order, purchase_order, accounting, or buyer.
-    role: Mapped[str] = mapped_column(String(20), index=True)
+    # A slug from access_roles. Signup always uses buyer.
+    role: Mapped[str] = mapped_column(String(40), index=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     phone: Mapped[str] = mapped_column(String(30))
@@ -127,13 +127,15 @@ class AssistanceFee(Base):
 
 
 class DiscountType(Base):
-    """A named percent, such as PWD or Senior. The percent is taken off the whole order."""
+    """A named discount. Percent comes off the whole order. Amount is a fixed peso value, such as a gift card."""
 
     __tablename__ = "discount_types"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
-    percent: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    kind: Mapped[str] = mapped_column(String(20), default="percent")
+    percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -203,7 +205,7 @@ class SalesOrder(Base):
     discount_name: Mapped[str] = mapped_column(String(80), default="")
     discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
-    # Written by the buyer. An admin can read it and cannot change it.
+    # Older orders may still have a buyer note. New screens and printouts leave it off.
     notes: Mapped[str] = mapped_column(Text, default="")
     # Written by an admin. Buyers do not receive this, and it is left off their receipt.
     admin_notes: Mapped[str] = mapped_column(Text, default="")
@@ -234,3 +236,32 @@ class SalesOrderItem(Base):
     order: Mapped[SalesOrder] = relationship(back_populates="items")
     material: Mapped[Material] = relationship(foreign_keys=[material_id])
     alternate_material: Mapped[Material | None] = relationship(foreign_keys=[alternate_material_id])
+
+
+class AccessRole(Base):
+    """A job such as sales order, and whether its tasks can be changed."""
+
+    __tablename__ = "access_roles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    # Locked roles keep their tasks. Built-in roles can be edited, but not deleted.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    built_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    grants: Mapped[list["AccessGrant"]] = relationship(back_populates="role", cascade="all, delete-orphan")
+
+
+class AccessGrant(Base):
+    """One task a role is allowed to do, such as orders.view."""
+
+    __tablename__ = "access_grants"
+    __table_args__ = (UniqueConstraint("role_id", "permission", name="uq_role_permission"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("access_roles.id", ondelete="CASCADE"), index=True)
+    permission: Mapped[str] = mapped_column(String(40))
+
+    role: Mapped[AccessRole] = relationship(back_populates="grants")

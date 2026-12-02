@@ -23,16 +23,13 @@ def pesos(amount) -> str:
 
 
 def printed_notes(order: SalesOrder, include_admin: bool) -> str:
-    """User notes print for everyone. Admin notes print only on the admin copy."""
-    lines = []
-    user_note = clean_notes(order.notes)
-    if user_note:
-        lines.append(f"Notes by Buyer: {user_note}")
-    if include_admin:
-        admin_note = clean_notes(order.admin_notes)
-        if admin_note:
-            lines.append(f"Notes by Admin: {admin_note}")
-    return "\n".join(lines)
+    """Admin notes print only on the admin copy. Buyer notes are not printed."""
+    if not include_admin:
+        return ""
+    admin_note = clean_notes(order.admin_notes)
+    if not admin_note:
+        return ""
+    return f"Notes by Admin: {admin_note}"
 
 
 def page_on_order(order: SalesOrder) -> str | None:
@@ -145,10 +142,12 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
 
 def discount_text(order: SalesOrder) -> str:
     amount = pesos(order.discount_amount)
-    if order.discount_name.strip():
-        percent = Decimal(order.discount_percent).quantize(Decimal("0.01"))
+    if not order.discount_name.strip():
+        return amount
+    percent = Decimal(order.discount_percent).quantize(Decimal("0.01"))
+    if percent > 0:
         return f"{order.discount_name} {percent}% - {amount}"
-    return amount
+    return f"{order.discount_name} - {amount}"
 
 
 def fee_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:

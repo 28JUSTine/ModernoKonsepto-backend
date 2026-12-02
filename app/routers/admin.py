@@ -4,8 +4,8 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -23,6 +23,7 @@ from ..models import (
     SalesOrderItem,
 )
 from ..overview import build_overview
+from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
 from ..serialize import admin_material, money
 
@@ -60,7 +61,16 @@ class AssistanceFeeWrite(BaseModel):
 
 class DiscountTypeWrite(BaseModel):
     name: str = Field(min_length=2, max_length=80)
-    percent: Decimal = Field(ge=0, le=100)
+    kind: str = "percent"
+    percent: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    amount: Decimal = Field(default=Decimal("0"), ge=0)
+
+    @field_validator("kind")
+    @classmethod
+    def kind_is_known(cls, value: str) -> str:
+        if value not in {"percent", "amount"}:
+            raise ValueError("Choose a percent or a fixed amount.")
+        return value
 
 
 class PaymentModeWrite(BaseModel):
@@ -104,8 +114,26 @@ def _materials(db: Session):
 
 
 @router.get("/materials")
-def list_materials(db: Session = Depends(get_db)):
-    return [admin_material(row) for row in _materials(db)]
+def list_materials(
+    db: Session = Depends(get_db),
+    page: int | None = Query(default=None, ge=1),
+    q: str | None = Query(default=None, max_length=100),
+):
+    # The sales order form still asks for the whole choice list. The materials page asks for one page.
+    if page is None:
+        return [admin_material(row) for row in _materials(db)]
+    page = clean_page(page)
+    needle = (q or "").strip()
+    count_query = select(func.count()).select_from(Material)
+    row_query = select(Material).options(joinedload(Material.category))
+    if needle:
+        count_query = count_query.where(Material.name.ilike(f"%{needle}%"))
+        row_query = row_query.where(Material.name.ilike(f"%{needle}%"))
+    total = db.scalar(count_query) or 0
+    rows = db.scalars(
+        row_query.order_by(Material.id.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+    ).unique().all()
+    return page_result([admin_material(row) for row in rows], total, page)
 
 
 @router.get("/materials/template.xlsx")
@@ -303,10 +331,32 @@ def delete_assistance_fee(fee_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
+def discount_payload(row: DiscountType) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "kind": row.kind or "percent",
+        "percent": money(row.percent),
+        "amount": money(row.amount),
+    }
+
+
+def store_discount(row: DiscountType, form: DiscountTypeWrite) -> None:
+    row.name = form.name.strip()
+    if form.kind == "amount":
+        row.kind = "amount"
+        row.amount = form.amount
+        row.percent = Decimal("0.00")
+        return
+    row.kind = "percent"
+    row.percent = form.percent
+    row.amount = Decimal("0.00")
+
+
 @router.get("/discount-types")
 def list_discount_types(db: Session = Depends(get_db)):
     rows = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
-    return [{"id": row.id, "name": row.name, "percent": money(row.percent)} for row in rows]
+    return [discount_payload(row) for row in rows]
 
 
 @router.post("/discount-types", status_code=201)
@@ -315,11 +365,12 @@ def create_discount_type(form: DiscountTypeWrite, db: Session = Depends(get_db))
     rows = db.scalars(select(DiscountType)).all()
     if _named_taken(rows, name):
         raise HTTPException(status_code=409, detail="That discount already exists.")
-    row = DiscountType(name=name, percent=form.percent)
+    row = DiscountType(name=name, kind="percent", percent=Decimal("0.00"), amount=Decimal("0.00"))
+    store_discount(row, form)
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "name": row.name, "percent": money(row.percent)}
+    return discount_payload(row)
 
 
 @router.put("/discount-types/{discount_id}")
@@ -331,11 +382,10 @@ def update_discount_type(discount_id: int, form: DiscountTypeWrite, db: Session 
     rows = db.scalars(select(DiscountType)).all()
     if _named_taken(rows, name, ignore_id=row.id):
         raise HTTPException(status_code=409, detail="That discount already exists.")
-    row.name = name
-    row.percent = form.percent
+    store_discount(row, form)
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
-    return {"id": row.id, "name": row.name, "percent": money(row.percent)}
+    return discount_payload(row)
 
 
 @router.delete("/discount-types/{discount_id}", status_code=204)

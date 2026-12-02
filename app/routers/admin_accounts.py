@@ -2,16 +2,17 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import SalesOrder, SessionToken, User
-from ..security import hash_password, require_admin
+from ..models import AccessRole, SalesOrder, SessionToken, User
+from ..paging import PAGE_SIZE, clean_page, page_result
+from ..security import hash_password, require_role
 
-router = APIRouter(prefix="/api/admin", tags=["admin-accounts"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/admin", tags=["admin-accounts"], dependencies=[Depends(require_role)])
 
 
 class AccountWrite(BaseModel):
@@ -37,16 +38,18 @@ class AccountWrite(BaseModel):
 
     @field_validator("role")
     @classmethod
-    def role_is_known(cls, value: str) -> str:
-        if value not in {"super_admin", "sales_order", "purchase_order", "accounting", "buyer"}:
+    def role_is_text(cls, value: str) -> str:
+        slug = value.strip()
+        if not slug:
             raise ValueError("Choose a role from the list.")
-        return value
+        return slug
 
 
-def account_payload(user: User) -> dict:
+def account_payload(user: User, role_names: dict[str, str]) -> dict:
     return {
         "id": user.id,
         "role": user.role,
+        "role_name": role_names.get(user.role, user.role),
         "name": user.name,
         "email": user.email,
         "phone": user.phone,
@@ -65,7 +68,14 @@ def admin_count(db: Session) -> int:
     return db.scalar(select(func.count()).select_from(User).where(User.role == "super_admin")) or 0
 
 
+def role_names(db: Session) -> dict[str, str]:
+    rows = db.scalars(select(AccessRole)).all()
+    return {row.slug: row.name for row in rows}
+
+
 def apply_fields(user: User, form: AccountWrite, db: Session) -> None:
+    if not db.scalar(select(AccessRole).where(AccessRole.slug == form.role)):
+        raise HTTPException(status_code=422, detail="Choose a role from the list.")
     email = form.email.lower()
     if email_taken(db, email, user.id):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -97,9 +107,14 @@ def sign_out(db: Session, user_id: int) -> None:
 
 
 @router.get("/accounts")
-def list_accounts(db: Session = Depends(get_db)):
-    rows = db.scalars(select(User).order_by(User.name)).all()
-    return [account_payload(row) for row in rows]
+def list_accounts(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
+    page = clean_page(page)
+    names = role_names(db)
+    total = db.scalar(select(func.count()).select_from(User)) or 0
+    rows = db.scalars(
+        select(User).order_by(User.id.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+    ).all()
+    return page_result([account_payload(row, names) for row in rows], total, page)
 
 
 @router.post("/accounts", status_code=201)
@@ -110,7 +125,7 @@ def create_account(form: AccountWrite, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
-    return account_payload(user)
+    return account_payload(user, role_names(db))
 
 
 @router.get("/accounts/{account_id}")
@@ -118,7 +133,7 @@ def get_account(account_id: int, db: Session = Depends(get_db)):
     user = db.get(User, account_id)
     if not user:
         raise HTTPException(status_code=404, detail="Account not found.")
-    return account_payload(user)
+    return account_payload(user, role_names(db))
 
 
 @router.put("/accounts/{account_id}")
@@ -126,7 +141,7 @@ def update_account(
     account_id: int,
     form: AccountWrite,
     db: Session = Depends(get_db),
-    current: User = Depends(require_admin),
+    current: User = Depends(require_role),
 ):
     user = db.get(User, account_id)
     if not user:
@@ -137,14 +152,14 @@ def update_account(
         sign_out(db, user.id)
     db.commit()
     db.refresh(user)
-    return {**account_payload(user), "signed_out": password_changed and user.id == current.id}
+    return {**account_payload(user, role_names(db)), "signed_out": password_changed and user.id == current.id}
 
 
 @router.delete("/accounts/{account_id}", status_code=204)
 def delete_account(
     account_id: int,
     db: Session = Depends(get_db),
-    current: User = Depends(require_admin),
+    current: User = Depends(require_role),
 ):
     user = db.get(User, account_id)
     if not user:

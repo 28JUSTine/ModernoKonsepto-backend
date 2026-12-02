@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .access import PERMISSIONS, grants_for, permission_for, role_label
 from .database import get_db
 from .models import SessionToken, User
 
@@ -98,68 +99,25 @@ def require_admin(user: User = Depends(require_user)) -> User:
     return user
 
 
-def require_role(request: Request, user: User = Depends(require_user)) -> User:
-    """Let each staff role open only its own work. The super admin can open all of it."""
+def require_role(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> User:
+    """Let each role open only its own tasks. The super admin can open all of them."""
     if user.role == "super_admin":
         return user
-    path = request.url.path
-    method = request.method
-    if user.role == "sales_order" and _sales_allowed(path, method):
-        return user
-    if user.role == "purchase_order" and _purchase_allowed(path, method):
-        return user
-    if user.role == "accounting" and _accounting_allowed(path, method):
+    needed = permission_for(request.url.path, request.method)
+    if needed and needed in grants_for(db, user.role):
         return user
     raise HTTPException(status_code=403, detail="This is only available to that role.")
 
 
-def _sales_allowed(path: str, method: str) -> bool:
-    if "purchase-order.pdf" in path:
-        return False
-    if method == "GET" and path.removeprefix("/api/admin") in {
-        "/materials",
-        "/page-names",
-        "/payment-modes",
-        "/delivery-modes",
-        "/delivery-fees",
-        "/assistance-fees",
-        "/discount-types",
-    }:
-        return True
-    return path.startswith("/api/admin/orders") or path.startswith("/api/admin/buyers")
-
-
-def _purchase_allowed(path: str, method: str) -> bool:
-    if method != "GET":
-        return False
-    if path.endswith("/purchase-order.pdf"):
-        return True
-    if path.rstrip("/") == "/api/admin/orders":
-        return True
-    remainder = path.removeprefix("/api/admin/orders/")
-    if remainder.isdigit():
-        return True
-    return path.removeprefix("/api/admin") in {
-        "/materials",
-        "/page-names",
-        "/payment-modes",
-        "/delivery-modes",
-        "/delivery-fees",
-        "/assistance-fees",
-        "/discount-types",
-        "/buyers",
-    }
-
-
-def _accounting_allowed(path: str, method: str) -> bool:
-    if method != "GET":
-        return False
-    if path.startswith("/api/admin/reports"):
-        return True
-    return path in {"/api/admin/sellers", "/api/admin/page-names", "/api/admin/payment-modes"}
-
-
-def user_payload(user: User) -> dict:
+def user_payload(user: User, db: Session) -> dict:
+    if user.role == "super_admin":
+        permissions = [key for key, _label in PERMISSIONS]
+    else:
+        permissions = sorted(grants_for(db, user.role))
     return {
         "id": user.id,
         "name": user.name,
@@ -167,5 +125,7 @@ def user_payload(user: User) -> dict:
         "phone": user.phone,
         "location": user.location,
         "role": user.role,
+        "role_name": role_label(db, user.role),
+        "permissions": permissions,
         "birth_date": user.birth_date.isoformat(),
     }

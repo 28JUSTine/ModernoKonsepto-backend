@@ -2,16 +2,17 @@
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Category, DeliveryMode, Material, PageName, SalesOrder
-from ..security import require_admin
+from ..paging import PAGE_SIZE, clean_page, page_result
+from ..security import require_role
 
-router = APIRouter(prefix="/api/admin", tags=["admin-setup"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/admin", tags=["admin-setup"], dependencies=[Depends(require_role)])
 
 
 class CategoryWrite(BaseModel):
@@ -101,9 +102,13 @@ def category_payload(db: Session, row: Category) -> dict:
 
 
 @router.get("/categories")
-def list_categories(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Category).order_by(Category.sort_order, Category.id)).all()
-    return [category_payload(db, row) for row in rows]
+def list_categories(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
+    page = clean_page(page)
+    total = db.scalar(select(func.count()).select_from(Category)) or 0
+    rows = db.scalars(
+        select(Category).order_by(Category.id.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+    ).all()
+    return page_result([category_payload(db, row) for row in rows], total, page)
 
 
 @router.post("/categories", status_code=201)
