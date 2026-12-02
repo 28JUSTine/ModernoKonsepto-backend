@@ -107,6 +107,9 @@ def require_role(
     """Let each role open only its own tasks. The super admin can open all of them."""
     if user.role == "super_admin":
         return user
+    # Every staff role can open its own overview. The numbers are limited to that role.
+    if user.role != "buyer" and request.method == "GET" and request.url.path.rstrip("/").endswith("/overview"):
+        return user
     needed = permission_for(request.url.path, request.method)
     if needed and needed in grants_for(db, user.role):
         return user

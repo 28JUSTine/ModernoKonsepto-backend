@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from ..access import grants_for
 from ..database import get_db
 from ..models import (
     AssistanceFee,
@@ -21,8 +22,9 @@ from ..models import (
     PaymentMode,
     SalesOrder,
     SalesOrderItem,
+    User,
 )
-from ..overview import build_overview
+from ..overview import build_overview, build_role_overview
 from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
 from ..serialize import admin_material, money
@@ -418,8 +420,10 @@ def payment_code(db: Session, name: str) -> str:
 
 
 @router.get("/overview")
-def overview(db: Session = Depends(get_db)):
-    return build_overview(db)
+def overview(db: Session = Depends(get_db), user: User = Depends(require_role)):
+    if user.role == "super_admin":
+        return build_overview(db)
+    return build_role_overview(db, grants_for(db, user.role))
 
 
 @router.get("/payment-modes")

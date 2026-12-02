@@ -6,7 +6,16 @@ from datetime import date, datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Material, PageName, PaymentMode, User
+from .models import (
+    AssistanceFee,
+    Category,
+    DeliveryFee,
+    DiscountType,
+    Material,
+    PageName,
+    PaymentMode,
+    User,
+)
 from .ordering import list_orders, order_total
 from .reports import sold_on
 from .serialize import money
@@ -29,6 +38,100 @@ def recent_months(today: date, count: int = 6) -> list[tuple[int, int]]:
 
 
 def build_overview(db: Session, today: date | None = None) -> dict:
+    facts = order_facts(db, today)
+    return {
+        "accounts": role_counts(db),
+        "material_count": count_rows(db, Material),
+        "order_count": facts["order_count"],
+        "sales_today": facts["sales_today"],
+        "sales_total": facts["sales_total"],
+        "sales_by_month": facts["sales_by_month"],
+        "orders_by_page": facts["orders_by_page"],
+        "orders_by_payment": facts["orders_by_payment"],
+    }
+
+
+def build_role_overview(db: Session, permissions: set[str]) -> dict:
+    """Counts for one role. Each card matches a task that role is allowed to open."""
+    allowed = set(permissions)
+    cards = []
+    charts = []
+    used = set()
+    facts = None
+
+    def numbers():
+        nonlocal facts
+        if facts is None:
+            facts = order_facts(db)
+        return facts
+
+    def add_card(key: str, label: str, value, destination: str, money_value: bool = False) -> None:
+        if key in used:
+            return
+        used.add(key)
+        cards.append({
+            "label": label,
+            "value": value,
+            "to": destination,
+            "money": money_value,
+        })
+
+    sees_orders = bool(allowed & {"orders.view", "orders.create", "orders.update", "orders.purchase"})
+    sees_payment_status = bool(allowed & {"orders.create", "orders.update"})
+    sees_purchase = "orders.purchase" in allowed
+    sees_reports = "reports.view" in allowed
+
+    if sees_orders or sees_reports:
+        destination = "/admin/orders" if sees_orders else "/admin/reports"
+        add_card("orders", "Sales orders", numbers()["order_count"], destination)
+    if sees_payment_status:
+        add_card("paid", "Paid", numbers()["paid_count"], "/admin/orders")
+        add_card("unpaid", "Not paid", numbers()["unpaid_count"], "/admin/orders")
+        charts.append({
+            "title": "Paid and not paid",
+            "value_key": "orders",
+            "money": False,
+            "rows": [
+                {"label": "Paid", "orders": numbers()["paid_count"]},
+                {"label": "Not paid", "orders": numbers()["unpaid_count"]},
+            ],
+        })
+    if sees_purchase:
+        charts.append({
+            "title": "Orders by page",
+            "value_key": "orders",
+            "money": False,
+            "rows": numbers()["orders_by_page"],
+        })
+    if sees_reports:
+        add_card("sales_total", "Sales total", numbers()["sales_total"], "/admin/reports", money_value=True)
+        add_card("paid_sales", "Paid sales", numbers()["paid_total"], "/admin/reports", money_value=True)
+        add_card("unpaid_sales", "Not paid sales", numbers()["unpaid_total"], "/admin/reports", money_value=True)
+        charts.append({
+            "title": "Sales by month",
+            "value_key": "total",
+            "money": True,
+            "rows": numbers()["sales_by_month"],
+        })
+    if "accounts.view" in allowed:
+        add_card("accounts", "Accounts", count_rows(db, User), "/admin/accounts")
+    if "materials.view" in allowed:
+        add_card("materials", "Materials", count_rows(db, Material), "/admin/materials")
+    if "categories.view" in allowed:
+        add_card("categories", "Categories", count_rows(db, Category), "/admin/categories")
+    if "fees.view" in allowed:
+        add_card("delivery_fees", "Delivery fees", count_rows(db, DeliveryFee), "/admin/delivery-fees")
+        add_card("assistance_fees", "Assistance fees", count_rows(db, AssistanceFee), "/admin/delivery-fees")
+        add_card("discounts", "Discounts", count_rows(db, DiscountType), "/admin/delivery-fees")
+    if "payments.view" in allowed:
+        add_card("payments", "Payment modes", count_rows(db, PaymentMode), "/admin/payment-modes")
+    if "pages.view" in allowed:
+        add_card("pages", "Pages", count_rows(db, PageName), "/admin/sales-setup")
+
+    return {"cards": cards, "charts": charts}
+
+
+def order_facts(db: Session, today: date | None = None) -> dict:
     today = today or sold_on_now()
     orders = list_orders(db)
     by_month = {(year, month): {"total": 0, "orders": 0} for year, month in recent_months(today)}
@@ -36,6 +139,10 @@ def build_overview(db: Session, today: date | None = None) -> dict:
     payment_counts = Counter()
     sales_total = 0
     sales_today = 0
+    paid_count = 0
+    unpaid_count = 0
+    paid_total = 0
+    unpaid_total = 0
 
     for order in orders:
         sold = sold_on(order.created_at)
@@ -43,6 +150,12 @@ def build_overview(db: Session, today: date | None = None) -> dict:
         sales_total += amount
         if sold == today:
             sales_today += amount
+        if order.payment_status == "paid":
+            paid_count += 1
+            paid_total += amount
+        else:
+            unpaid_count += 1
+            unpaid_total += amount
         bucket = by_month.get((sold.year, sold.month))
         if bucket is not None:
             bucket["total"] = round(bucket["total"] + amount, 2)
@@ -51,11 +164,13 @@ def build_overview(db: Session, today: date | None = None) -> dict:
         payment_counts[order.payment_mode_id] += 1
 
     return {
-        "accounts": role_counts(db),
-        "material_count": count_rows(db, Material),
         "order_count": len(orders),
         "sales_today": round(sales_today, 2),
         "sales_total": round(sales_total, 2),
+        "paid_count": paid_count,
+        "unpaid_count": unpaid_count,
+        "paid_total": round(paid_total, 2),
+        "unpaid_total": round(unpaid_total, 2),
         "sales_by_month": [
             {"label": f"{MONTH_LABELS[month - 1]} {year}", "total": bucket["total"], "orders": bucket["orders"]}
             for (year, month), bucket in by_month.items()
