@@ -5,9 +5,9 @@ The seller picks the page name here. That name is stored on the order and printe
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf
@@ -16,8 +16,8 @@ from ..ordering import (
     create_order,
     list_order_page,
     load_order,
+    buyer_for_account,
     order_payload,
-    require_buyer,
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
@@ -36,19 +36,28 @@ class OrderItemWrite(BaseModel):
 
 
 class AdminOrderWrite(BaseModel):
-    buyer_id: int | None = None
+    buyer_account: str = Field(min_length=3, max_length=255)
     customer_name: str = Field(min_length=2, max_length=120)
-    contact_number: str = Field(default="", max_length=30)
-    address: str = Field(default="", max_length=300)
-    city: str = Field(default="", max_length=80)
+    contact_number: str = Field(min_length=7, max_length=30)
+    address: str = Field(min_length=2, max_length=300)
+    city: str = Field(min_length=2, max_length=80)
     page_name_id: int
     payment_mode_id: int
     delivery_mode_id: int
-    municipality: str = Field(default="", max_length=120)
+    municipality: str = Field(min_length=2, max_length=120)
     assistance_fee_id: int | None = None
     discount_type_id: int | None = None
     admin_notes: str = Field(default="", max_length=2000)
+    payment_status: str
     items: list[OrderItemWrite] = Field(min_length=1)
+
+    @field_validator("payment_status")
+    @classmethod
+    def payment_status_choice(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"paid", "unpaid"}:
+            raise ValueError("Choose paid or not paid.")
+        return cleaned
 
 
 def pdf_download(filename: str, content: bytes) -> Response:
@@ -76,7 +85,9 @@ def list_buyers(db: Session = Depends(get_db)):
 def order_form_lookups(db: Session = Depends(get_db)):
     """Choices for the sales order form. Loaded only when that form is open."""
     buyers = db.scalars(select(User).where(User.role == "buyer").order_by(User.name)).all()
-    materials = db.scalars(select(Material).order_by(Material.name)).all()
+    materials = db.scalars(
+        select(Material).options(joinedload(Material.category)).order_by(Material.name)
+    ).unique().all()
     pages = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
     payments = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
     deliveries = db.scalars(select(DeliveryMode).order_by(DeliveryMode.sort_order)).all()
@@ -85,7 +96,16 @@ def order_form_lookups(db: Session = Depends(get_db)):
     discounts = db.scalars(select(DiscountType).order_by(DiscountType.name)).all()
     return {
         "buyers": [{"id": row.id, "name": row.name, "email": row.email, "phone": row.phone} for row in buyers],
-        "materials": [{"id": row.id, "name": row.name, "selling_price": money(row.selling_price)} for row in materials],
+        "materials": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "slug": row.slug,
+                "category": row.category.slug,
+                "selling_price": money(row.selling_price),
+            }
+            for row in materials
+        ],
         "pages": [{"id": row.id, "name": row.name} for row in pages],
         "payments": [{"id": row.id, "name": row.name, "active": row.active} for row in payments],
         "deliveries": [{"id": row.id, "name": row.name} for row in deliveries],
@@ -112,7 +132,7 @@ def create_sales_order(
 ):
     order = create_order(
         db,
-        buyer=require_buyer(db, form.buyer_id) if form.buyer_id else None,
+        buyer=buyer_for_account(db, form.buyer_account),
         seller=seller,
         customer_name=form.customer_name,
         contact_number=form.contact_number,
@@ -126,6 +146,8 @@ def create_sales_order(
         admin_notes=form.admin_notes,
         assistance_fee_id=form.assistance_fee_id,
         discount_type_id=form.discount_type_id,
+        buyer_account=form.buyer_account,
+        payment_status=form.payment_status,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
     return order_payload(order, include_admin_notes=True)
@@ -147,7 +169,7 @@ def edit_sales_order(
     saved = update_order(
         db,
         order,
-        buyer=require_buyer(db, form.buyer_id) if form.buyer_id else None,
+        buyer=buyer_for_account(db, form.buyer_account),
         seller=seller,
         customer_name=form.customer_name,
         contact_number=form.contact_number,
@@ -160,6 +182,8 @@ def edit_sales_order(
         admin_notes=form.admin_notes,
         assistance_fee_id=form.assistance_fee_id,
         discount_type_id=form.discount_type_id,
+        buyer_account=form.buyer_account,
+        payment_status=form.payment_status,
         item_lines=[(item.material_id, item.quantity) for item in form.items],
     )
     return order_payload(saved, include_admin_notes=True)
