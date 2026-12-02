@@ -187,6 +187,10 @@ class SalesOrder(Base):
     payment_mode_id: Mapped[int] = mapped_column(ForeignKey("payment_modes.id"))
     delivery_mode_id: Mapped[int | None] = mapped_column(ForeignKey("delivery_modes.id"), nullable=True)
     customer_name: Mapped[str] = mapped_column(String(120), default="")
+    # The email typed on the order. It may belong to a buyer account, or it may not.
+    buyer_account: Mapped[str] = mapped_column(String(255), default="")
+    # paid or unpaid. Orders saved before this field existed are unpaid.
+    payment_status: Mapped[str] = mapped_column(String(20), default="unpaid")
     first_name: Mapped[str] = mapped_column(String(80), default="")
     last_name: Mapped[str] = mapped_column(String(80), default="")
     middle_initial: Mapped[str] = mapped_column(String(10), default="")

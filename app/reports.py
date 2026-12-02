@@ -169,6 +169,7 @@ def base_row(order) -> dict:
         "seller_name": order.seller.name if order.seller else "Not assigned",
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
+        "payment_status": "Paid" if order.payment_status == "paid" else "Not paid",
         "goods_total": money(goods),
         "delivery_fee": money(order.delivery_fee),
         "total": money(order_total(order)),

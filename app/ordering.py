@@ -159,6 +159,14 @@ def require_page_name(db: Session, page_id: int) -> PageName:
     return page
 
 
+def buyer_for_account(db: Session, account: str) -> User | None:
+    """Link a typed email to a buyer when that account exists. A new email stays unlinked."""
+    email = account.strip().lower()
+    if "@" not in email:
+        return None
+    return db.scalar(select(User).where(func.lower(User.email) == email, User.role == "buyer"))
+
+
 def require_buyer(db: Session, buyer_id: int) -> User:
     buyer = db.get(User, buyer_id)
     if not buyer or buyer.role != "buyer":
@@ -255,6 +263,8 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "page_name": order.page_name.name if order.page_name else None,
         "page_name_id": order.page_name_id,
         "customer_name": order.customer_name or (order.buyer.name if order.buyer else ""),
+        "buyer_account": order.buyer_account or (order.buyer.email if order.buyer else ""),
+        "payment_status": order.payment_status or "unpaid",
         "first_name": order.first_name,
         "last_name": order.last_name,
         "middle_initial": order.middle_initial,
@@ -334,6 +344,8 @@ def create_order(
     admin_notes: str = "",
     assistance_fee_id: int | None = None,
     discount_type_id: int | None = None,
+    buyer_account: str = "",
+    payment_status: str = "unpaid",
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
@@ -346,6 +358,8 @@ def create_order(
         payment_mode_id=payment.id,
         delivery_mode_id=delivery.id if delivery else None,
         customer_name=written_name[:120],
+        buyer_account=buyer_account.strip()[:255],
+        payment_status=payment_status,
         first_name=first_name.strip(),
         last_name=last_name.strip(),
         middle_initial=middle_initial.strip(),
@@ -394,17 +408,19 @@ def update_order(
     contact_number: str = "",
     address: str = "",
     city: str = "",
+    buyer_account: str = "",
+    payment_status: str = "unpaid",
 ) -> SalesOrder:
     place, fee = lookup_fee(db, municipality)
     chosen_assistance, assistance_amount = lookup_assistance(db, assistance_fee_id)
     order.buyer_id = buyer.id if buyer else None
     order.seller_id = seller.id
-    if customer_name.strip():
-        order.customer_name = customer_name.strip()
-    if contact_number.strip():
-        order.contact_number = contact_number.strip()
+    order.customer_name = customer_name.strip() or order.customer_name
+    order.contact_number = contact_number.strip()
     order.address = address.strip()
     order.city = city.strip()
+    order.buyer_account = buyer_account.strip()[:255]
+    order.payment_status = payment_status
     order.page_name_id = page.id
     order.payment_mode_id = payment.id
     order.delivery_mode_id = delivery.id

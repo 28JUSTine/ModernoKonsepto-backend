@@ -16,6 +16,7 @@ SALES_COLUMNS = [
     ("seller_name", "Sales executive"),
     ("page_name", "Page"),
     ("payment_mode", "Payment"),
+    ("payment_status", "Paid"),
     ("goods_total", "Goods"),
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
