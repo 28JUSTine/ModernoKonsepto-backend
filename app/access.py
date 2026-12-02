@@ -114,7 +114,7 @@ def permission_for(path: str, method: str) -> str | None:
             return "orders.view"
         if method == "POST":
             return "orders.create"
-        if method == "PUT":
+        if method in {"PUT", "PATCH"}:
             return "orders.update"
         return None
     if rest.startswith("/materials"):
