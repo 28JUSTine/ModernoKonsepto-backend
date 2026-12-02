@@ -3,6 +3,8 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
@@ -54,10 +56,23 @@ class AdminOrderWrite(BaseModel):
     @field_validator("payment_status")
     @classmethod
     def payment_status_choice(cls, value: str) -> str:
-        cleaned = value.strip().lower()
-        if cleaned not in {"paid", "unpaid"}:
-            raise ValueError("Choose paid or not paid.")
-        return cleaned
+        return clean_payment_status(value)
+
+
+class PaymentStatusWrite(BaseModel):
+    payment_status: str
+
+    @field_validator("payment_status")
+    @classmethod
+    def payment_status_choice(cls, value: str) -> str:
+        return clean_payment_status(value)
+
+
+def clean_payment_status(value: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned not in {"paid", "unpaid"}:
+        raise ValueError("Choose paid or not paid.")
+    return cleaned
 
 
 def pdf_download(filename: str, content: bytes) -> Response:
@@ -102,6 +117,7 @@ def order_form_lookups(db: Session = Depends(get_db)):
                 "name": row.name,
                 "slug": row.slug,
                 "category": row.category.slug,
+                "category_name": row.category.name,
                 "selling_price": money(row.selling_price),
             }
             for row in materials
@@ -156,6 +172,16 @@ def create_sales_order(
 @router.get("/orders/{order_id}")
 def get_sales_order(order_id: int, db: Session = Depends(get_db)):
     return order_payload(saved_order(db, order_id), include_admin_notes=True)
+
+
+@router.patch("/orders/{order_id}/payment-status")
+def set_payment_status(order_id: int, form: PaymentStatusWrite, db: Session = Depends(get_db)):
+    """Change paid or not paid without rewriting the rest of the order."""
+    order = saved_order(db, order_id)
+    order.payment_status = form.payment_status
+    order.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return order_payload(load_order(db, order.id), include_admin_notes=True)
 
 
 @router.put("/orders/{order_id}")
