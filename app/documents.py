@@ -140,22 +140,37 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     ]
 
 
-def discount_text(order: SalesOrder) -> str:
-    amount = pesos(order.discount_amount)
-    if not order.discount_name.strip():
-        return amount
-    percent = Decimal(order.discount_percent).quantize(Decimal("0.01"))
-    if percent > 0:
-        return f"{order.discount_name} {percent}% - {amount}"
-    return f"{order.discount_name} - {amount}"
-
-
-def fee_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
-    return [
-        ("Goods", pesos(goods_total(order)), "Delivery fee", pesos(order.delivery_fee)),
-        ("Assistance fee", pesos(order.assistance_fee), "Discount", discount_text(order)),
-        ("Net total", pesos(order_total(order)), "", ""),
+def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
+    """Items and fees on the left. Discount, net total, and balance sit on the right, under Amount."""
+    usable = content_width(pdf)
+    half = usable / 2
+    line = 6
+    balance = Decimal("0.00") if order.balance is None else Decimal(order.balance)
+    left = [
+        ("Assistance fee", pesos(order.assistance_fee)),
+        ("Items", pesos(goods_total(order))),
+        ("Delivery fee", pesos(order.delivery_fee)),
     ]
+    right = [
+        ("Discount", pesos(order.discount_amount)),
+        ("Net total", pesos(order_total(order))),
+        ("Balance", pesos(balance)),
+    ]
+    pdf.ln(2)
+    y = pdf.get_y()
+    for index in range(3):
+        pdf.set_xy(pdf.l_margin, y)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(36, line, left[index][0])
+        pdf.set_font("Helvetica", size=9)
+        pdf.cell(half - 36, line, left[index][1])
+        pdf.set_xy(pdf.l_margin + half, y)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(28, line, right[index][0])
+        pdf.set_font("Helvetica", size=9)
+        pdf.cell(half - 28, line, right[index][1], align="R")
+        y += line
+    pdf.set_xy(pdf.l_margin, y)
 
 
 def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
@@ -169,8 +184,7 @@ def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> byt
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True)
-    pdf.ln(3)
-    write_info_rows(pdf, [("Goods total", pesos(goods_total(order)), "", "")])
+    write_price_columns(pdf, order)
     return bytes(pdf.output())
 
 
@@ -187,8 +201,7 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -
     pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True)
-    pdf.ln(3)
-    write_info_rows(pdf, fee_details(order))
+    write_price_columns(pdf, order)
     return bytes(pdf.output())
 
 
@@ -217,11 +230,11 @@ def purchase_order_pdf(order: SalesOrder) -> bytes:
 def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool) -> None:
     usable = content_width(pdf)
     if include_prices:
-        widths = [usable * 0.34, usable * 0.26, usable * 0.10, usable * 0.15, usable * 0.15]
-        headers = ["Material", "2nd choice", "Qty", "Unit price", "Amount"]
+        widths = [usable * 0.46, usable * 0.14, usable * 0.20, usable * 0.20]
+        headers = ["Material", "Qty", "Unit price", "Amount"]
     else:
-        widths = [usable * 0.46, usable * 0.34, usable * 0.20]
-        headers = ["Material", "2nd choice", "Quantity"]
+        widths = [usable * 0.75, usable * 0.25]
+        headers = ["Material", "Quantity"]
 
     pdf.set_font("Helvetica", "B", 9)
     for width, header in zip(widths, headers):
@@ -230,8 +243,7 @@ def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool) -> 
 
     pdf.set_font("Helvetica", size=9)
     for item in order.items:
-        alternate = item.alternate_material.name if item.alternate_material else "-"
-        values = [item.material.name, alternate, str(item.quantity)]
+        values = [item.material.name, str(item.quantity)]
         if include_prices:
             line_amount = Decimal(item.quantity) * Decimal(item.unit_price)
             values.extend([pesos(item.unit_price), pesos(line_amount)])

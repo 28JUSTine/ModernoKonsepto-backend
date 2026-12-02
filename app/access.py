@@ -35,6 +35,7 @@ PERMISSIONS = [
     ("orders.view", "View orders"),
     ("orders.create", "Create orders"),
     ("orders.update", "Update orders"),
+    ("orders.balance", "Edit balance"),
     ("orders.purchase", "Generate purchase orders"),
     ("quotations.view", "View quotations"),
     ("quotations.create", "Create quotations"),
@@ -48,6 +49,7 @@ SALES_TASKS = [
     "orders.view",
     "orders.create",
     "orders.update",
+    "orders.balance",
     "quotations.view",
     "quotations.create",
     "quotations.update",
@@ -105,6 +107,18 @@ def ensure_roles(db: Session) -> None:
     db.commit()
 
 
+def ensure_balance_task(db: Session) -> None:
+    """Let sales order and super admin edit the balance when that task is missing."""
+    for slug in ("super_admin", "sales_order"):
+        role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+        if not role:
+            continue
+        current = grants_for(db, slug)
+        if "orders.balance" not in current:
+            db.add(AccessGrant(role_id=role.id, permission="orders.balance"))
+    db.commit()
+
+
 def ensure_quotation_tasks(db: Session) -> None:
     """Give quotation work to the sales order and super admin roles when it is missing."""
     for slug in ("super_admin", "sales_order"):
@@ -138,6 +152,8 @@ def permission_for(path: str, method: str) -> str | None:
     if rest in {"/sellers", "/report-filters"} or rest.startswith("/reports"):
         return "reports.view" if method == "GET" else None
     if rest.startswith("/orders"):
+        if rest.endswith("/balance") and method == "PATCH":
+            return "orders.balance"
         if rest.endswith("/purchase-order.pdf"):
             return "orders.purchase" if method == "GET" else None
         if rest.endswith("/sales-order.pdf") or rest.endswith("/delivery-receipt.pdf"):

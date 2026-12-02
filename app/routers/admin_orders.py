@@ -3,6 +3,7 @@
 The seller picks the page name here. That name is stored on the order and printed on the delivery receipt.
 """
 
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,6 +21,7 @@ from ..ordering import (
     load_order,
     buyer_for_account,
     order_payload,
+    remember_balance,
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
@@ -30,6 +32,10 @@ from ..security import require_role
 from ..serialize import money
 
 router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Depends(require_role)])
+
+
+class BalanceWrite(BaseModel):
+    balance: Decimal | None = Field(default=None, ge=0)
 
 
 class OrderItemWrite(BaseModel):
@@ -196,6 +202,18 @@ def create_quotation(
 @router.get("/orders/{order_id}")
 def get_sales_order(order_id: int, db: Session = Depends(get_db)):
     return order_payload(saved_order(db, order_id), include_admin_notes=True)
+
+
+@router.patch("/orders/{order_id}/balance")
+def set_balance(order_id: int, form: BalanceWrite, db: Session = Depends(get_db)):
+    """Change the balance without rewriting the materials or the prices."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    remember_balance(order, form.balance)
+    order.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return order_payload(load_order(db, order.id), include_admin_notes=True)
 
 
 def edit_saved(order, form: AdminOrderWrite, db: Session, seller: User):
