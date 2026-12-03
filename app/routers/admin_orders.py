@@ -96,7 +96,10 @@ def order_form_lookups(db: Session = Depends(get_db)):
     """Choices for the sales order form. Loaded only when that form is open."""
     buyers = db.scalars(select(User).where(User.role == "buyer").order_by(User.name)).all()
     materials = db.scalars(
-        select(Material).options(joinedload(Material.category)).order_by(Material.name)
+        select(Material)
+        .options(joinedload(Material.category))
+        .where(Material.listed.is_(True))
+        .order_by(Material.name, Material.shade)
     ).unique().all()
     pages = db.scalars(select(PageName).order_by(PageName.sort_order)).all()
     payments = db.scalars(select(PaymentMode).order_by(PaymentMode.sort_order)).all()
@@ -113,6 +116,10 @@ def order_form_lookups(db: Session = Depends(get_db)):
                 "slug": row.slug,
                 "category": row.category.slug,
                 "category_name": row.category.name,
+                "subcategory": row.subcategory or "",
+                "shade": row.shade or "",
+                "warehouse": row.warehouse or "",
+                "internal_code": row.internal_code or "",
                 "selling_price": money(row.selling_price),
             }
             for row in materials

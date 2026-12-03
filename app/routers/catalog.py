@@ -13,7 +13,7 @@ from ..database import get_db
 from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode
 from ..places import nearest_pages
 from ..security import get_current_user, require_user
-from ..serialize import material_for_viewer, money, public_category
+from ..serialize import money, public_catalog, public_category
 from ..storage import load_data
 
 router = APIRouter(prefix="/api", tags=["catalog"])
@@ -21,7 +21,10 @@ router = APIRouter(prefix="/api", tags=["catalog"])
 
 def _materials(db: Session) -> list[Material]:
     return db.scalars(
-        select(Material).options(joinedload(Material.category)).order_by(Material.sort_order, Material.id)
+        select(Material)
+        .options(joinedload(Material.category))
+        .where(Material.listed.is_(True))
+        .order_by(Material.sort_order, Material.id)
     ).unique().all()
 
 
@@ -34,13 +37,24 @@ def get_site():
     return load_data("site")
 
 
+def _group_count(materials: list[Material], category_id: int) -> int:
+    names = {
+        (item.subcategory or "", item.name)
+        for item in materials
+        if item.category_id == category_id
+    }
+    return len(names)
+
+
 @router.get("/categories")
 def list_categories(db: Session = Depends(get_db)):
     materials = _materials(db)
-    return [
-        public_category(category, sum(1 for item in materials if item.category_id == category.id))
-        for category in _categories(db)
-    ]
+    listed = []
+    for category in _categories(db):
+        count = _group_count(materials, category.id)
+        if count:
+            listed.append(public_category(category, count))
+    return listed
 
 
 @router.get("/categories/{slug}")
@@ -48,7 +62,7 @@ def get_category(slug: str, db: Session = Depends(get_db)):
     category = db.scalar(select(Category).where(Category.slug == slug))
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
-    count = sum(1 for item in _materials(db) if item.category_id == category.id)
+    count = _group_count(_materials(db), category.id)
     return public_category(category, count)
 
 
@@ -57,7 +71,7 @@ class LocationQuery(BaseModel):
 
 
 def _products(db: Session, include_prices: bool) -> list[dict]:
-    return [material_for_viewer(item, include_prices) for item in _materials(db)]
+    return public_catalog(_materials(db), include_prices)
 
 
 @router.post("/quotation-pages")
@@ -99,6 +113,8 @@ def list_products(
             for item in products
             if needle in item["name"].lower()
             or needle in item["summary"].lower()
+            or needle in item.get("subcategory", "").lower()
+            or any(needle in color["name"].lower() for color in item.get("colors", []))
             or any(needle in tag.lower() for tag in item.get("tags", []))
         ]
     return products

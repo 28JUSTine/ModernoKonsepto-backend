@@ -10,7 +10,21 @@ from sqlalchemy.orm import Session
 
 from .models import Category, Material
 
-HEADERS = ["name", "category", "selling_price", "price", "cost", "stock", "summary"]
+HEADERS = [
+    "name",
+    "category",
+    "subcategory",
+    "shade",
+    "warehouse",
+    "internal_code",
+    "dimensions",
+    "application",
+    "selling_price",
+    "price",
+    "cost",
+    "stock",
+    "summary",
+]
 
 
 def _unique_slug(db: Session, name: str) -> str:
@@ -28,7 +42,21 @@ def template_bytes() -> bytes:
     sheet = book.active
     sheet.title = "Materials"
     sheet.append(HEADERS)
-    sheet.append(["Sample panel", "Fluted Panel", 631.35, "PHP 631.35 / panel", 400, 10, "Indoor fluted panel"])
+    sheet.append([
+        "Shallow Groove",
+        "Wall",
+        "WPC Fluted Panels",
+        "Ash Tree",
+        "MBZW",
+        "ZW107AT (ASHTREE) M",
+        "2800 x 159 x 9mm",
+        "indoor",
+        424.35,
+        "PHP 424.35",
+        260,
+        "",
+        "Indoor fluted panel",
+    ])
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
@@ -77,10 +105,14 @@ def _category(db: Session, label: str) -> Category | None:
     return None
 
 
-def _existing(db: Session, name: str) -> Material | None:
-    needle = name.casefold()
+def _existing(db: Session, name: str, internal_code: str) -> Material | None:
     rows = db.scalars(select(Material)).all()
-    return next((row for row in rows if row.name.casefold() == needle), None)
+    if internal_code:
+        match = next((row for row in rows if row.internal_code.casefold() == internal_code.casefold()), None)
+        if match:
+            return match
+    needle = name.casefold()
+    return next((row for row in rows if row.name.casefold() == needle and not row.shade), None)
 
 
 def apply_sheet(db: Session, content: bytes) -> dict:
@@ -112,6 +144,14 @@ def apply_sheet(db: Session, content: bytes) -> dict:
         cost = _decimal(_cell(row, columns, "cost"))
         price = _text(_cell(row, columns, "price"))
         summary = _text(_cell(row, columns, "summary"))
+        subcategory = _text(_cell(row, columns, "subcategory"))
+        shade = _text(_cell(row, columns, "shade"))
+        warehouse = _text(_cell(row, columns, "warehouse"))
+        internal_code = _text(_cell(row, columns, "internal_code"))
+        dimensions = _text(_cell(row, columns, "dimensions"))
+        application = _text(_cell(row, columns, "application")).casefold()
+        if application not in {"indoor", "outdoor", "both"}:
+            application = ""
         stock_text = _text(_cell(row, columns, "stock"))
         stock = None
         if stock_text:
@@ -120,7 +160,7 @@ def apply_sheet(db: Session, content: bytes) -> dict:
                 continue
             stock = int(stock_text)
 
-        material = _existing(db, name)
+        material = _existing(db, name, internal_code)
         if material is None:
             if selling is None or selling < 0:
                 errors.append({"row": row_number, "message": "A new material needs a selling price of 0 or more."})
@@ -143,6 +183,13 @@ def apply_sheet(db: Session, content: bytes) -> dict:
                 featured=False,
                 image=None,
                 sort_order=next_order,
+                subcategory=subcategory,
+                shade=shade,
+                warehouse=warehouse,
+                internal_code=internal_code,
+                dimensions=dimensions,
+                application=application or "indoor",
+                listed=True,
             )
             db.add(material)
             db.flush()
@@ -160,6 +207,18 @@ def apply_sheet(db: Session, content: bytes) -> dict:
             material.cost = cost
         if stock is not None:
             material.stock_quantity = stock
+        if subcategory:
+            material.subcategory = subcategory
+        if shade:
+            material.shade = shade
+        if warehouse:
+            material.warehouse = warehouse
+        if internal_code:
+            material.internal_code = internal_code
+        if dimensions:
+            material.dimensions = dimensions
+        if application:
+            material.application = application
         updated += 1
 
     db.commit()
