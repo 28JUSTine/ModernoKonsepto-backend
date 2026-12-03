@@ -21,7 +21,7 @@ from ..ordering import (
     load_order,
     buyer_for_account,
     order_payload,
-    remember_balance,
+    apply_paid_amount,
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
@@ -34,8 +34,8 @@ from ..serialize import money
 router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Depends(require_role)])
 
 
-class BalanceWrite(BaseModel):
-    balance: Decimal | None = Field(default=None, ge=0)
+class PaidWrite(BaseModel):
+    paid_amount: Decimal | None = Field(default=None, ge=0)
 
 
 class OrderItemWrite(BaseModel):
@@ -57,7 +57,7 @@ class AdminOrderWrite(BaseModel):
     discount_type_id: int | None = None
     discount_scope: str = "order"
     manual_discount: Decimal = Field(default=Decimal("0.00"), ge=0)
-    balance: Decimal | None = Field(default=None, ge=0)
+    paid_amount: Decimal | None = Field(default=None, ge=0)
     admin_notes: str = Field(default="", max_length=2000)
     items: list[OrderItemWrite] = Field(min_length=1)
 
@@ -149,7 +149,7 @@ def save_fields(form: AdminOrderWrite) -> dict:
         "discount_type_id": form.discount_type_id,
         "discount_scope": form.discount_scope,
         "manual_discount": form.manual_discount,
-        "balance": form.balance,
+        "paid_amount": form.paid_amount,
         "item_lines": [(item.material_id, item.quantity) for item in form.items],
     }
 
@@ -212,12 +212,12 @@ def get_sales_order(order_id: int, db: Session = Depends(get_db)):
 
 
 @router.patch("/orders/{order_id}/balance")
-def set_balance(order_id: int, form: BalanceWrite, db: Session = Depends(get_db)):
-    """Change the balance without rewriting the materials or the prices."""
+def set_paid_amount(order_id: int, form: PaidWrite, db: Session = Depends(get_db)):
+    """Record what was paid. The balance is the net total minus that amount."""
     order = saved_order(db, order_id)
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
-    remember_balance(order, form.balance)
+    apply_paid_amount(order, form.paid_amount, order.payment_mode)
     order.updated_at = datetime.now(timezone.utc)
     db.commit()
     return order_payload(load_order(db, order.id), include_admin_notes=True)

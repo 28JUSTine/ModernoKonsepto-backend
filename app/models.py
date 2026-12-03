@@ -202,6 +202,8 @@ class SalesOrder(Base):
     kind: Mapped[str] = mapped_column(String(20), default="order")
     # paid, partial, or unpaid. This follows the balance, it is not chosen on its own.
     payment_status: Mapped[str] = mapped_column(String(20), default="unpaid")
+    # Money already received. Blank uses the payment method: cash on delivery starts unpaid.
+    paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     # What is still owed. Blank or zero means paid. The same amount as the net total means not paid.
     balance: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     # materials, delivery, or order. The discount is taken from this part only.

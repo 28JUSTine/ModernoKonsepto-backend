@@ -178,12 +178,28 @@ def payment_status_for(balance: Decimal | None, net: Decimal) -> str:
     return "partial"
 
 
-def remember_balance(order: SalesOrder, balance: Decimal | None) -> None:
-    if balance is None:
-        order.balance = None
+def cash_on_delivery(payment: PaymentMode | None) -> bool:
+    return bool(payment and payment.name.strip().casefold() == "cash on delivery")
+
+
+def apply_paid_amount(order: SalesOrder, paid_amount: Decimal | None, payment: PaymentMode) -> None:
+    """Balance is the net total minus the paid amount. A blank amount follows the payment method."""
+    net = order_total(order)
+    if paid_amount is None:
+        order.paid_amount = None
+        order.balance = net if cash_on_delivery(payment) else None
     else:
-        order.balance = Decimal(balance).quantize(Decimal("0.01"))
-    order.payment_status = payment_status_for(order.balance, order_total(order))
+        paid = Decimal(paid_amount).quantize(Decimal("0.01"))
+        if paid == 0:
+            paid = Decimal("0.00")
+        if paid < 0:
+            raise HTTPException(status_code=422, detail="Enter the paid amount as a number, or leave it blank.")
+        if paid > net:
+            raise HTTPException(status_code=422, detail="The paid amount cannot be more than the net total.")
+        order.paid_amount = paid
+        remaining = (net - paid).quantize(Decimal("0.01"))
+        order.balance = None if remaining == 0 else remaining
+    order.payment_status = payment_status_for(order.balance, net)
 
 
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:
@@ -336,6 +352,7 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "kind": order.kind or "order",
         "buyer_account": order.buyer_account or (order.buyer.email if order.buyer else ""),
         "payment_status": order.payment_status or "unpaid",
+        "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
         "balance": None if order.balance is None else money(order.balance),
         "discount_scope": order.discount_scope or "order",
         "manual_discount": money(order.manual_discount),
@@ -412,7 +429,7 @@ def create_order(
     assistance_fee_id: int | None = None,
     discount_type_id: int | None = None,
     buyer_account: str = "",
-    balance: Decimal | None = None,
+    paid_amount: Decimal | None = None,
     discount_scope: str = "order",
     manual_discount: Decimal = Decimal("0.00"),
     kind: str = "order",
@@ -428,6 +445,7 @@ def create_order(
         seller_id=seller.id if seller else None,
         page_name_id=page.id if page else None,
         payment_mode_id=payment.id,
+        payment_mode=payment,
         delivery_mode_id=delivery.id if delivery else None,
         customer_name=written_name[:120],
         buyer_account=buyer_account.strip()[:255],
@@ -458,7 +476,7 @@ def create_order(
         db.add(item)
     db.flush()
     apply_discount(db, order, discount_type_id, discount_scope, manual_discount)
-    remember_balance(order, balance)
+    apply_paid_amount(order, paid_amount, payment)
     db.commit()
     return load_order(db, order.id)
 
@@ -482,7 +500,7 @@ def update_order(
     address: str = "",
     city: str = "",
     buyer_account: str = "",
-    balance: Decimal | None = None,
+    paid_amount: Decimal | None = None,
     discount_scope: str = "order",
     manual_discount: Decimal = Decimal("0.00"),
 ) -> SalesOrder:
@@ -497,6 +515,7 @@ def update_order(
     order.buyer_account = buyer_account.strip()[:255]
     order.page_name_id = page.id
     order.payment_mode_id = payment.id
+    order.payment_mode = payment
     order.delivery_mode_id = delivery.id
     order.municipality = place
     order.delivery_fee = fee
@@ -510,6 +529,6 @@ def update_order(
     db.flush()
     db.expire(order, ["items"])
     apply_discount(db, order, discount_type_id, discount_scope, manual_discount)
-    remember_balance(order, balance)
+    apply_paid_amount(order, paid_amount, payment)
     db.commit()
     return load_order(db, order.id)

@@ -21,6 +21,8 @@ SALES_COLUMNS = [
     ("goods_total", "Items"),
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
+    ("paid_amount", "Paid amount"),
+    ("balance", "Balance"),
 ]
 
 ACCOUNTING_COLUMNS = SALES_COLUMNS + [
@@ -28,7 +30,7 @@ ACCOUNTING_COLUMNS = SALES_COLUMNS + [
     ("margin", "Margin"),
 ]
 
-MONEY_KEYS = {"goods_total", "delivery_fee", "total", "cost_total", "margin"}
+MONEY_KEYS = {"goods_total", "delivery_fee", "total", "paid_amount", "balance", "cost_total", "margin"}
 
 
 def columns_for(kind: str) -> list[tuple[str, str]]:
@@ -90,6 +92,8 @@ def excel_file(report: dict, notes: str = "") -> bytes:
     sheet.append(["Items", totals["goods_total"]])
     sheet.append(["Delivery fee", totals["delivery_fee"]])
     sheet.append(["Total", totals["total"]])
+    sheet.append(["Paid amount", totals["paid_amount"]])
+    sheet.append(["Balance", totals["balance"]])
     if report["kind"] == "accounting":
         sheet.append(["Cost of goods", totals["cost_total"]])
         sheet.append(["Margin", totals["margin"]])
@@ -135,6 +139,8 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
     pdf.cell(0, 6, f"Items: {pesos(totals['goods_total'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Delivery fee: {pesos(totals['delivery_fee'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Total: {pesos(totals['total'])}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Paid amount: {pesos(totals['paid_amount'])}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Balance: {pesos(totals['balance'])}", new_x="LMARGIN", new_y="NEXT")
     if report["kind"] == "accounting":
         cost = "Not complete" if totals["cost_total"] is None else pesos(totals["cost_total"])
         margin = "Not complete" if totals["margin"] is None else pesos(totals["margin"])
@@ -163,6 +169,8 @@ PREFERRED_WIDTH = {
     "goods_total": 16,
     "delivery_fee": 18,
     "total": 16,
+    "paid_amount": 18,
+    "balance": 16,
     "cost_total": 18,
     "margin": 16,
 }
