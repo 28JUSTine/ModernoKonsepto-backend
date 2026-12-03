@@ -53,9 +53,10 @@ SALES_TASKS = [
     "quotations.view",
     "quotations.create",
     "quotations.update",
+    "materials.view",
 ]
-PURCHASE_TASKS = ["orders.view", "orders.purchase"]
-ACCOUNTING_TASKS = ["reports.view"]
+PURCHASE_TASKS = ["orders.view", "orders.purchase", "materials.view"]
+ACCOUNTING_TASKS = ["reports.view", "materials.view"]
 QUOTATION_TASKS = ["quotations.view", "quotations.create", "quotations.update"]
 
 # slug, name, locked, built_in, tasks
@@ -116,6 +117,17 @@ def ensure_balance_task(db: Session) -> None:
         current = grants_for(db, slug)
         if "orders.balance" not in current:
             db.add(AccessGrant(role_id=role.id, permission="orders.balance"))
+    db.commit()
+
+
+def ensure_material_view(db: Session) -> None:
+    """Let sales, purchasing, and accounting see warehouse and internal code."""
+    for slug in ("super_admin", "sales_order", "purchase_order", "accounting"):
+        role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+        if not role:
+            continue
+        if "materials.view" not in grants_for(db, slug):
+            db.add(AccessGrant(role_id=role.id, permission="materials.view"))
     db.commit()
 
 

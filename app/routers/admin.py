@@ -43,6 +43,19 @@ class MaterialWrite(BaseModel):
     stock_quantity: int | None = Field(default=None, ge=0)
     featured: bool = False
     image: str | None = Field(default=None, max_length=300)
+    application: str = "indoor"
+    subcategory: str = Field(default="", max_length=120)
+    shade: str = Field(default="", max_length=120)
+    warehouse: str = Field(default="", max_length=40)
+    internal_code: str = Field(default="", max_length=160)
+    dimensions: str = Field(default="", max_length=160)
+
+    @field_validator("application")
+    @classmethod
+    def application_is_known(cls, value: str) -> str:
+        if value not in {"indoor", "outdoor", "both"}:
+            raise ValueError("Choose indoor, outdoor, or both.")
+        return value
 
     def cleaned_image(self) -> str | None:
         if not self.image:
@@ -110,9 +123,21 @@ def _materials(db: Session):
     query = (
         select(Material)
         .options(joinedload(Material.category))
+        .where(Material.listed.is_(True))
         .order_by(Material.sort_order, Material.id)
     )
     return db.scalars(query).unique().all()
+
+
+def _material_search(needle: str):
+    text = f"%{needle}%"
+    return (
+        Material.name.ilike(text)
+        | Material.shade.ilike(text)
+        | Material.warehouse.ilike(text)
+        | Material.internal_code.ilike(text)
+        | Material.subcategory.ilike(text)
+    )
 
 
 @router.get("/materials")
@@ -126,11 +151,11 @@ def list_materials(
         return [admin_material(row) for row in _materials(db)]
     page = clean_page(page)
     needle = (q or "").strip()
-    count_query = select(func.count()).select_from(Material)
-    row_query = select(Material).options(joinedload(Material.category))
+    count_query = select(func.count()).select_from(Material).where(Material.listed.is_(True))
+    row_query = select(Material).options(joinedload(Material.category)).where(Material.listed.is_(True))
     if needle:
-        count_query = count_query.where(Material.name.ilike(f"%{needle}%"))
-        row_query = row_query.where(Material.name.ilike(f"%{needle}%"))
+        count_query = count_query.where(_material_search(needle))
+        row_query = row_query.where(_material_search(needle))
     total = db.scalar(count_query) or 0
     rows = db.scalars(
         row_query.order_by(Material.id.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
@@ -195,6 +220,13 @@ def create_material(form: MaterialWrite, db: Session = Depends(get_db)):
         featured=form.featured,
         image=form.cleaned_image(),
         sort_order=next_order + 1,
+        application=form.application,
+        subcategory=form.subcategory.strip(),
+        shade=form.shade.strip(),
+        warehouse=form.warehouse.strip(),
+        internal_code=form.internal_code.strip(),
+        dimensions=form.dimensions.strip(),
+        listed=True,
     )
     db.add(material)
     db.commit()
@@ -218,6 +250,13 @@ def update_material(material_id: int, form: MaterialWrite, db: Session = Depends
     material.stock_quantity = form.stock_quantity
     material.featured = form.featured
     material.image = form.cleaned_image()
+    material.application = form.application
+    material.subcategory = form.subcategory.strip()
+    material.shade = form.shade.strip()
+    material.warehouse = form.warehouse.strip()
+    material.internal_code = form.internal_code.strip()
+    material.dimensions = form.dimensions.strip()
+    material.specs = {"Dimensions": material.dimensions} if material.dimensions else {}
     material.updated_at = datetime.now(timezone.utc)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))

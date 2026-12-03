@@ -14,7 +14,7 @@ from fpdf import FPDF
 
 from .letterhead import LetterheadPDF, clean_notes, pdf_text
 from .models import SalesOrder
-from .ordering import goods_total, order_total
+from .ordering import goods_total, material_label, order_total
 
 
 def pesos(amount) -> str:
@@ -238,7 +238,7 @@ def purchase_order_pdf(order: SalesOrder) -> bytes:
         new_y="NEXT",
     )
     pdf.ln(3)
-    write_material_table(pdf, order, include_prices=False)
+    write_purchase_table(pdf, order)
     return bytes(pdf.output())
 
 
@@ -258,10 +258,46 @@ def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool) -> 
 
     pdf.set_font("Helvetica", size=9)
     for item in order.items:
-        values = [item.material.name, str(item.quantity)]
+        values = [material_label(item.material), str(item.quantity)]
         if include_prices:
             line_amount = Decimal(item.quantity) * Decimal(item.unit_price)
             values.extend([pesos(item.unit_price), pesos(line_amount)])
         for width, value in zip(widths, values):
             pdf.cell(width, 7, clip(pdf, value, width), border=1)
         pdf.ln()
+
+
+def write_purchase_table(pdf: FPDF, order: SalesOrder) -> None:
+    """Supplier copy: the shade, the internal code, and the warehouse. No prices."""
+    usable = content_width(pdf)
+    widths = [usable * 0.30, usable * 0.40, usable * 0.14, usable * 0.16]
+    headers = ["Material", "Internal code", "Warehouse", "Qty"]
+    line = 4
+    pdf.set_font("Helvetica", "B", 8)
+    for width, header in zip(widths, headers):
+        pdf.cell(width, 6, header, border=1)
+    pdf.ln()
+
+    for item in order.items:
+        values = [
+            material_label(item.material),
+            item.material.internal_code or "-",
+            item.material.warehouse or "-",
+            str(item.quantity),
+        ]
+        pdf.set_font("Helvetica", size=8)
+        heights = []
+        for width, value in zip(widths, values):
+            lines = pdf.multi_cell(width, line, pdf_text(value), dry_run=True, output="LINES")
+            heights.append(max(line, len(lines) * line))
+        row_height = max(heights)
+        if pdf.get_y() + row_height > pdf.page_break_trigger:
+            pdf.add_page()
+        y = pdf.get_y()
+        x = pdf.l_margin
+        for width, value in zip(widths, values):
+            pdf.rect(x, y, width, row_height)
+            pdf.set_xy(x + 1, y)
+            pdf.multi_cell(width - 2, line, pdf_text(value or "-"), new_x="LMARGIN", new_y="NEXT")
+            x += width
+        pdf.set_xy(pdf.l_margin, y + row_height)

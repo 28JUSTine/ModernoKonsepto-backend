@@ -93,6 +93,15 @@ class Material(Base):
     # What the item costs the business. Never included in public product responses.
     cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     stock_quantity: Mapped[int | None] = mapped_column(nullable=True)
+    # indoor, outdoor, or both. A shade sold for either use is stored once.
+    application: Mapped[str] = mapped_column(String(20), default="indoor")
+    subcategory: Mapped[str] = mapped_column(String(120), default="")
+    shade: Mapped[str] = mapped_column(String(120), default="")
+    warehouse: Mapped[str] = mapped_column(String(40), default="")
+    internal_code: Mapped[str] = mapped_column(String(160), default="", index=True)
+    dimensions: Mapped[str] = mapped_column(String(160), default="")
+    # Older rows that are still on a sales order stay in the database, but they leave the catalog.
+    listed: Mapped[bool] = mapped_column(Boolean, default=True)
     colors: Mapped[list] = mapped_column(JSON, default=list)
     tags: Mapped[list] = mapped_column(JSON, default=list)
     featured: Mapped[bool] = mapped_column(Boolean, default=False)

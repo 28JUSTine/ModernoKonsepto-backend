@@ -292,6 +292,28 @@ def order_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
+def material_label(material) -> str:
+    shade = (material.shade or "").strip()
+    if shade:
+        return f"{material.name} — {shade}"
+    return material.name
+
+
+def _item_payload(item, include_staff: bool) -> dict:
+    payload = {
+        "material_id": item.material_id,
+        "name": material_label(item.material),
+        "alternate_name": material_label(item.alternate_material) if item.alternate_material else None,
+        "quantity": item.quantity,
+        "unit_price": money(item.unit_price),
+        "line_total": money(Decimal(item.quantity) * Decimal(item.unit_price)),
+    }
+    if include_staff:
+        payload["warehouse"] = item.material.warehouse or ""
+        payload["internal_code"] = item.material.internal_code or ""
+    return payload
+
+
 def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
     goods = goods_total(order)
     payload = {
@@ -348,14 +370,7 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "discount_amount": money(order.discount_amount),
         "notes": order.notes,
         "items": [
-            {
-                "material_id": item.material_id,
-                "name": item.material.name,
-                "alternate_name": item.alternate_material.name if item.alternate_material else None,
-                "quantity": item.quantity,
-                "unit_price": money(item.unit_price),
-                "line_total": money(Decimal(item.quantity) * Decimal(item.unit_price)),
-            }
+            _item_payload(item, include_staff=include_admin_notes)
             for item in order.items
         ],
         "goods_total": money(goods),
