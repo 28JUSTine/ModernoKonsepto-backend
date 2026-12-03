@@ -163,6 +163,8 @@ def permission_for(path: str, method: str) -> str | None:
         return None
     if rest in {"/sellers", "/report-filters"} or rest.startswith("/reports"):
         return "reports.view" if method == "GET" else None
+    if rest in {"/purchase-filters", "/purchase-list", "/purchase-order.pdf"}:
+        return "orders.purchase" if method == "GET" else None
     if rest.startswith("/orders"):
         if rest.endswith("/balance") and method == "PATCH":
             return "orders.balance"

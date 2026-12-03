@@ -220,6 +220,54 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -
     return bytes(pdf.output())
 
 
+def combined_purchase_pdf(collection: dict, notes: str = "") -> bytes:
+    """One supplier list. Quantities for the same code are already combined."""
+    pdf = LetterheadPDF(
+        "Purchase Order",
+        notes,
+        page_name=collection.get("page_name"),
+    )
+    pdf.set_font("Helvetica", size=10)
+    pdf.multi_cell(0, 5, pdf_text(collection["summary"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+    pdf.multi_cell(
+        0,
+        5,
+        "Materials and quantities to send to the supplier. This is not a customer receipt.",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(3)
+    usable = content_width(pdf)
+    if not collection["warehouses"] and not collection["extras"]:
+        pdf.multi_cell(0, 5, "No materials match these filters.", new_x="LMARGIN", new_y="NEXT")
+    for group in collection["warehouses"]:
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, pdf_text(f"Warehouse {group['warehouse']}"), new_x="LMARGIN", new_y="NEXT")
+        rows = [
+            [line["material"], line["internal_code"], str(line["quantity"])]
+            for line in group["lines"]
+        ]
+        write_wrapped_table(
+            pdf,
+            ["Material", "Internal code", "Qty"],
+            rows,
+            [usable * 0.46, usable * 0.38, usable * 0.16],
+        )
+        pdf.ln(4)
+    if collection["extras"]:
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Additional items", new_x="LMARGIN", new_y="NEXT")
+        extra_rows = [[line["name"], str(line["quantity"])] for line in collection["extras"]]
+        write_wrapped_table(pdf, ["Item", "Qty"], extra_rows, [usable * 0.84, usable * 0.16])
+        pdf.ln(4)
+    if collection["order_numbers"]:
+        pdf.set_font("Helvetica", size=9)
+        numbers = ", ".join(collection["order_numbers"])
+        pdf.multi_cell(0, 5, pdf_text(f"Collected from DR No. {numbers}"), new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())
+
+
 def purchase_order_pdf(order: SalesOrder) -> bytes:
     pdf = LetterheadPDF(
         "Purchase Order",
