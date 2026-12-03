@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf, updated_receipt_pdf
+from ..documents import delivery_receipt_pdf, purchase_order_pdf, quotation_pdf, sales_order_pdf, updated_receipt_pdf
 from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
     create_order,
@@ -312,6 +312,15 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no purchase order.")
     filename = f"{order.order_number}-purchase-order.pdf"
     return pdf_download(filename, purchase_order_pdf(order))
+
+
+@router.get("/quotations/{order_id}/quotation.pdf")
+def admin_quotation_pdf(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind != "quotation":
+        raise HTTPException(status_code=404, detail="This document is only for a quotation.")
+    filename = f"{order.order_number}-quotation.pdf"
+    return pdf_download(filename, quotation_pdf(order, include_admin_notes=True))
 
 
 @router.get("/orders/{order_id}/sales-order.pdf")
