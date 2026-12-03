@@ -22,6 +22,7 @@ SALES_COLUMNS = [
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
     ("paid_amount", "Paid amount"),
+    ("payment_updates", "Payment updates"),
     ("balance", "Balance"),
 ]
 
@@ -93,6 +94,7 @@ def excel_file(report: dict, notes: str = "") -> bytes:
     sheet.append(["Delivery fee", totals["delivery_fee"]])
     sheet.append(["Total", totals["total"]])
     sheet.append(["Paid amount", totals["paid_amount"]])
+    sheet.append(["Payment updates", totals["payment_updates"]])
     sheet.append(["Balance", totals["balance"]])
     if report["kind"] == "accounting":
         sheet.append(["Cost of goods", totals["cost_total"]])
@@ -140,6 +142,7 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
     pdf.cell(0, 6, f"Delivery fee: {pesos(totals['delivery_fee'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Total: {pesos(totals['total'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Paid amount: {pesos(totals['paid_amount'])}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Payment updates: {pesos(totals['payment_updates'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Balance: {pesos(totals['balance'])}", new_x="LMARGIN", new_y="NEXT")
     if report["kind"] == "accounting":
         cost = "Not complete" if totals["cost_total"] is None else pesos(totals["cost_total"])
@@ -170,6 +173,7 @@ PREFERRED_WIDTH = {
     "delivery_fee": 18,
     "total": 16,
     "paid_amount": 18,
+    "payment_updates": 36,
     "balance": 16,
     "cost_total": 18,
     "margin": 16,

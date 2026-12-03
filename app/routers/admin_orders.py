@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf
+from ..documents import delivery_receipt_pdf, purchase_order_pdf, sales_order_pdf, updated_receipt_pdf
 from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
     create_order,
@@ -21,6 +21,7 @@ from ..ordering import (
     load_order,
     buyer_for_account,
     order_payload,
+    add_payment_update,
     apply_paid_amount,
     require_delivery_mode,
     require_page_name,
@@ -36,6 +37,10 @@ router = APIRouter(prefix="/api/admin", tags=["admin-orders"], dependencies=[Dep
 
 class PaidWrite(BaseModel):
     paid_amount: Decimal | None = Field(default=None, ge=0)
+
+
+class PaymentUpdateWrite(BaseModel):
+    amount: Decimal = Field(gt=0)
 
 
 class OrderItemWrite(BaseModel):
@@ -223,6 +228,18 @@ def set_paid_amount(order_id: int, form: PaidWrite, db: Session = Depends(get_db
     return order_payload(load_order(db, order.id), include_admin_notes=True)
 
 
+@router.post("/orders/{order_id}/payment-update")
+def record_payment_update(order_id: int, form: PaymentUpdateWrite, db: Session = Depends(get_db)):
+    """Add a later payment. The original paid amount stays as it was saved."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    add_payment_update(db, order, form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return order_payload(load_order(db, order.id), include_admin_notes=True)
+
+
 def edit_saved(order, form: AdminOrderWrite, db: Session, seller: User):
     return update_order(
         db,
@@ -277,6 +294,15 @@ def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no delivery receipt.")
     filename = f"{order.order_number}-delivery-receipt.pdf"
     return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=True))
+
+
+@router.get("/orders/{order_id}/updated-receipt.pdf")
+def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no receipt.")
+    filename = f"{order.order_number}-updated-receipt.pdf"
+    return pdf_download(filename, updated_receipt_pdf(order, include_admin_notes=True))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")

@@ -241,6 +241,20 @@ class SalesOrder(Base):
     payment_mode: Mapped[PaymentMode] = relationship()
     delivery_mode: Mapped[DeliveryMode | None] = relationship()
     items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
+    payments: Mapped[list["OrderPayment"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+
+
+class OrderPayment(Base):
+    """Money received after the original paid amount. The original amount stays as it was."""
+
+    __tablename__ = "order_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sales_order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    order: Mapped[SalesOrder] = relationship(back_populates="payments")
 
 
 class SalesOrderItem(Base):
