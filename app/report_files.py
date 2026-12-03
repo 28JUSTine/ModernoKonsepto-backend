@@ -6,7 +6,7 @@ from fpdf import FPDF
 from openpyxl import Workbook
 from openpyxl.drawing.image import Image as SheetImage
 
-from .documents import pesos
+from .documents import fitted_text, pesos
 from .letterhead import COMPANY_LINES, TERMS, LetterheadPDF, brand_logo, clean_notes, pdf_text
 
 SALES_COLUMNS = [
@@ -130,10 +130,10 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
     if report.get("cost_note"):
         pdf.multi_cell(0, 5, pdf_text(report["cost_note"]), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
-    draw_header(pdf, columns)
-    pdf.set_font("Helvetica", size=8)
+    widths = table_widths(pdf, columns)
+    draw_header(pdf, columns, widths)
     for row in report["rows"]:
-        draw_row(pdf, columns, [display(row.get(key), key) for key, _ in columns])
+        draw_row(pdf, columns, [cell_text(row.get(key), key) for key, _ in columns], widths)
     pdf.ln(3)
     pdf.set_font("Helvetica", size=10)
     totals = report["totals"]
@@ -160,60 +160,117 @@ def display(value, key: str) -> str:
     return pdf_text(value)
 
 
-PREFERRED_WIDTH = {
-    "date": 18,
-    "order_number": 24,
-    "buyer_name": 26,
-    "seller_name": 22,
-    "page_name": 20,
-    "payment_mode": 18,
-    "payment_status": 22,
-    "materials": 62,
-    "goods_total": 16,
-    "delivery_fee": 18,
-    "total": 16,
-    "paid_amount": 18,
-    "payment_updates": 36,
-    "balance": 16,
-    "cost_total": 18,
-    "margin": 16,
+def cell_text(value, key: str) -> str:
+    """Keep an amount whole. The peso word sits above the number, and each later payment sits on its own lines."""
+    text = display(value, key)
+    if key in MONEY_KEYS and text.startswith("PHP "):
+        return "PHP\n" + text[4:]
+    if key != "payment_updates" or text == "-":
+        return text
+    lines = []
+    for piece in text.split("; "):
+        if " PHP " in piece:
+            when, amount = piece.split(" PHP ", 1)
+            lines.append(when)
+            lines.append("PHP " + amount)
+        else:
+            lines.append(piece)
+    return "\n".join(lines)
+
+
+# Wide enough for a full amount or a short heading, and still inside a landscape page.
+COLUMN_FLOOR = {
+    "date": 14,
+    "order_number": 18,
+    "buyer_name": 19,
+    "seller_name": 18,
+    "page_name": 18,
+    "payment_mode": 20,
+    "payment_status": 18,
+    "materials": 28,
+    "payment_updates": 20,
 }
+MONEY_FLOOR = 16
 
 
-def column_width(key: str, columns: list[tuple[str, str]]) -> float:
-    usable = 273
-    chosen = [PREFERRED_WIDTH.get(name, 18) for name, _label in columns]
-    scale = usable / sum(chosen)
-    return PREFERRED_WIDTH.get(key, 18) * scale
+def table_widths(pdf: FPDF, columns: list[tuple[str, str]]) -> list[float]:
+    """Give the materials column the spare room. Amount columns stay wide enough for the number."""
+    usable = pdf.epw
+    widths = []
+    material_index = None
+    for index, (key, _label) in enumerate(columns):
+        if key == "materials":
+            material_index = index
+        if key in MONEY_KEYS:
+            widths.append(MONEY_FLOOR)
+        else:
+            widths.append(COLUMN_FLOOR.get(key, 16))
+    extra = usable - sum(widths)
+    if material_index is None:
+        return widths
+    if extra >= 0:
+        widths[material_index] += extra
+        return widths
+    widths[material_index] = max(22, widths[material_index] + extra)
+    if sum(widths) > usable:
+        scale = usable / sum(widths)
+        return [width * scale for width in widths]
+    return widths
 
 
-def draw_header(pdf: FPDF, columns: list[tuple[str, str]]) -> None:
-    pdf.set_font("Helvetica", "B", 7)
-    for key, label in columns:
-        pdf.cell(column_width(key, columns), 7, label, border=1)
-    pdf.ln()
+def wrapped_height(pdf: FPDF, text: str, width: float, line: float) -> float:
+    fitted = fitted_text(pdf, text or "-", width)
+    lines = pdf.multi_cell(
+        max(width - 1.2, 4),
+        line,
+        fitted,
+        align="L",
+        wrapmode="WORD",
+        dry_run=True,
+        output="LINES",
+    )
+    return max(line, len(lines) * line) + 1.2
 
 
-def draw_row(pdf: FPDF, columns: list[tuple[str, str]], values: list[str]) -> None:
-    """Wrap each cell so a material code is printed in full."""
-    line = 3.5
-    pdf.set_font("Helvetica", size=7)
-    heights = []
-    for (key, _label), value in zip(columns, values):
-        width = column_width(key, columns) - 1
-        lines = pdf.multi_cell(width, line, value or "-", dry_run=True, output="LINES")
-        heights.append(max(line, len(lines) * line))
-    row_height = max(heights)
-    if pdf.get_y() + row_height > pdf.page_break_trigger:
-        pdf.add_page()
-        draw_header(pdf, columns)
-        pdf.set_font("Helvetica", size=7)
+def draw_cells(pdf: FPDF, widths: list[float], values: list[str], bold: bool) -> None:
+    """Draw one table row. Text wraps inside its cell, so a long value does not cross the next column."""
+    line = 3.2
+    previous_margin = pdf.c_margin
+    pdf.c_margin = 0.4
+    pdf.set_font("Helvetica", "B" if bold else "", 6.5)
+    row_height = max(wrapped_height(pdf, value, width, line) for value, width in zip(values, widths))
     y = pdf.get_y()
     x = pdf.l_margin
-    for (key, _label), value in zip(columns, values):
-        width = column_width(key, columns)
+    pdf.set_font("Helvetica", "B" if bold else "", 6.5)
+    for value, width in zip(values, widths):
         pdf.rect(x, y, width, row_height)
-        pdf.set_xy(x + 0.5, y)
-        pdf.multi_cell(width - 1, line, value or "-", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_xy(x + 0.5, y + 0.4)
+        pdf.multi_cell(
+            max(width - 1.2, 4),
+            line,
+            fitted_text(pdf, value or "-", width),
+            align="L",
+            wrapmode="WORD",
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
         x += width
     pdf.set_xy(pdf.l_margin, y + row_height)
+    pdf.c_margin = previous_margin
+
+
+def draw_header(pdf: FPDF, columns: list[tuple[str, str]], widths: list[float]) -> None:
+    draw_cells(pdf, widths, [label for _key, label in columns], bold=True)
+
+
+def draw_row(pdf: FPDF, columns: list[tuple[str, str]], values: list[str], widths: list[float]) -> None:
+    line = 3.2
+    previous_margin = pdf.c_margin
+    pdf.c_margin = 0.4
+    pdf.set_font("Helvetica", size=6.5)
+    row_height = max(wrapped_height(pdf, value, width, line) for value, width in zip(values, widths))
+    pdf.c_margin = previous_margin
+    if pdf.get_y() + row_height > pdf.page_break_trigger:
+        pdf.add_page()
+        draw_header(pdf, columns, widths)
+    draw_cells(pdf, widths, values, bold=False)

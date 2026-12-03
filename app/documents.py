@@ -82,19 +82,46 @@ def content_width(pdf: FPDF) -> float:
     return pdf.w - pdf.l_margin - pdf.r_margin
 
 
-def clip(pdf: FPDF, text: str, width: float) -> str:
-    value = pdf_text(text or "-")
-    if pdf.get_string_width(value) <= width - 2:
-        return value
-    trimmed = value
-    while trimmed and pdf.get_string_width(trimmed + "...") > width - 2:
-        trimmed = trimmed[:-1]
-    return trimmed + "..."
+def fitted_text(pdf: FPDF, text: str, width: float, pad: float = 3.0) -> str:
+    """Break on spaces first. A word is split only when it is wider than the cell."""
+    room = max(width - pad, 4)
+    lines = []
+    for paragraph in (text or "-").split("\n"):
+        current = ""
+        for word in paragraph.split(" "):
+            if not word:
+                continue
+            parts = []
+            if pdf.get_string_width(word) <= room:
+                parts.append(word)
+            else:
+                chunk = ""
+                for character in word:
+                    trial = chunk + character
+                    if chunk and pdf.get_string_width(trial) > room:
+                        parts.append(chunk)
+                        chunk = character
+                    else:
+                        chunk = trial
+                if chunk:
+                    parts.append(chunk)
+            for part in parts:
+                trial = part if not current else f"{current} {part}"
+                if current and pdf.get_string_width(trial) > room:
+                    lines.append(current)
+                    current = part
+                else:
+                    current = trial
+        if current:
+            lines.append(current)
+    if not lines:
+        return "-"
+    return "\n".join(lines)
 
 
 def value_height(pdf: FPDF, width: float, value: str, line_height: float) -> float:
     pdf.set_font("Helvetica", size=9)
-    lines = pdf.multi_cell(width, line_height, pdf_text(value or "-"), dry_run=True, output="LINES")
+    lines = pdf.multi_cell(width, line_height, pdf_text(value or "-"), align="L", wrapmode="CHAR", dry_run=True, output="LINES")
     return max(line_height, len(lines) * line_height)
 
 
@@ -104,7 +131,7 @@ def draw_pair(pdf: FPDF, x: float, y: float, label_width: float, value_width: fl
     pdf.cell(label_width, line_height, pdf_text(label))
     pdf.set_xy(x + label_width, y)
     pdf.set_font("Helvetica", size=9)
-    pdf.multi_cell(value_width, line_height, pdf_text(value or "-"), new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(value_width, line_height, pdf_text(value or "-"), align="L", wrapmode="CHAR", new_x="LMARGIN", new_y="NEXT")
 
 
 def write_info_rows(pdf: FPDF, rows: list[tuple[str, str, str, str]]) -> None:
@@ -170,7 +197,7 @@ def shown_balance(balance: Decimal | None) -> Decimal:
     return Decimal(balance)
 
 
-def payment_lines(order: SalesOrder, balance: Decimal | None, status: str, always_status: bool = False) -> list[tuple[str, str]]:
+def payment_lines(order: SalesOrder, balance: Decimal | None, status: str, always_status: bool = False, show_status: bool = True) -> list[tuple[str, str]]:
     """Net total, the original paid amount, the balance, and the payment status."""
     owed = shown_balance(balance)
     still_owed = owed > 0
@@ -180,16 +207,16 @@ def payment_lines(order: SalesOrder, balance: Decimal | None, status: str, alway
         ("Paid amount", paid),
         ("Balance To Pay:" if still_owed else "Balance", pesos(owed)),
     ]
-    if still_owed or always_status:
+    if show_status and (still_owed or always_status):
         lines.append(("Payment status", payment_label(status)))
     return lines
 
 
-def original_payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
+def original_payment_lines(order: SalesOrder, show_status: bool = True) -> list[tuple[str, str]]:
     """The first receipt keeps the balance from the original paid amount."""
     balance = starting_balance(order)
     status = payment_status_for(balance, order_total(order))
-    return payment_lines(order, balance, status)
+    return payment_lines(order, balance, status, show_status=show_status)
 
 
 def current_payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
@@ -219,13 +246,13 @@ def write_price_columns(pdf: FPDF, order: SalesOrder, lines: list[tuple[str, str
     pdf.set_xy(pdf.l_margin, y)
 
 
-def write_net_total(pdf: FPDF, order: SalesOrder) -> None:
+def write_net_total(pdf: FPDF, order: SalesOrder, show_status: bool = True) -> None:
     """The sales order shows the net total, the paid amount, and the balance on the right."""
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
     origin = block_start(pdf, 1)
-    for label, amount in original_payment_lines(order):
+    for label, amount in original_payment_lines(order, show_status=show_status):
         write_amount_pair(pdf, origin, y, label, amount, line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
@@ -256,10 +283,10 @@ def write_payment_updates(pdf: FPDF, order: SalesOrder) -> None:
     pdf.set_xy(pdf.l_margin, y)
 
 
-def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False, title: str = "Sales Order", show_status: bool = True) -> bytes:
     """Item prices stay in the table. Under it: the net total, the paid amount, and the balance."""
     pdf = LetterheadPDF(
-        "Sales Order",
+        title,
         printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
         labeled_notes=True,
@@ -267,8 +294,13 @@ def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> byt
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
-    write_net_total(pdf, order)
+    write_net_total(pdf, order, show_status=show_status)
     return bytes(pdf.output())
+
+
+def quotation_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+    """A quotation uses the sales order layout and leaves out the payment status."""
+    return sales_order_pdf(order, include_admin_notes=include_admin_notes, title="Quotation", show_status=False)
 
 
 def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
@@ -376,14 +408,23 @@ def write_wrapped_table(pdf: FPDF, headers: list[str], rows: list[list[str]], wi
     """A table whose cells wrap, so a long internal code is not cut off."""
     line = 4
     pdf.set_font("Helvetica", "B", 8)
+    header_height = 6
     for width, header in zip(widths, headers):
-        pdf.cell(width, 6, header, border=1)
-    pdf.ln()
+        lines = pdf.multi_cell(max(width - 2, 4), line, fitted_text(pdf, header, width, pad=4.5), align="L", wrapmode="WORD", dry_run=True, output="LINES")
+        header_height = max(header_height, len(lines) * line)
+    y = pdf.get_y()
+    x = pdf.l_margin
+    for width, header in zip(widths, headers):
+        pdf.rect(x, y, width, header_height)
+        pdf.set_xy(x + 1, y + 0.4)
+        pdf.multi_cell(max(width - 2, 4), line, fitted_text(pdf, header, width, pad=4.5), align="L", wrapmode="WORD", new_x="LMARGIN", new_y="NEXT")
+        x += width
+    pdf.set_xy(pdf.l_margin, y + header_height)
     for values in rows:
         pdf.set_font("Helvetica", size=8)
         heights = []
         for width, value in zip(widths, values):
-            lines = pdf.multi_cell(width - 2, line, pdf_text(value or "-"), dry_run=True, output="LINES")
+            lines = pdf.multi_cell(width - 2, line, fitted_text(pdf, pdf_text(value or "-"), width, pad=4.5), align="L", wrapmode="WORD", dry_run=True, output="LINES")
             heights.append(max(line, len(lines) * line))
         row_height = max(heights)
         if pdf.get_y() + row_height > pdf.page_break_trigger:
@@ -393,7 +434,7 @@ def write_wrapped_table(pdf: FPDF, headers: list[str], rows: list[list[str]], wi
         for width, value in zip(widths, values):
             pdf.rect(x, y, width, row_height)
             pdf.set_xy(x + 1, y)
-            pdf.multi_cell(width - 2, line, pdf_text(value or "-"), new_x="LMARGIN", new_y="NEXT")
+            pdf.multi_cell(width - 2, line, fitted_text(pdf, pdf_text(value or "-"), width, pad=4.5), align="L", wrapmode="WORD", new_x="LMARGIN", new_y="NEXT")
             x += width
         pdf.set_xy(pdf.l_margin, y + row_height)
 
@@ -427,21 +468,14 @@ def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool, inc
     else:
         widths = [usable * 0.75, usable * 0.25]
         headers = ["Material", "Quantity"]
-
-    pdf.set_font("Helvetica", "B", 9)
-    for width, header in zip(widths, headers):
-        pdf.cell(width, 7, header, border=1)
-    pdf.ln()
-
-    pdf.set_font("Helvetica", size=9)
+    rows = []
     for item in order.items:
         values = [material_label(item.material), str(item.quantity)]
         if include_prices:
             line_amount = Decimal(item.quantity) * Decimal(item.unit_price)
             values.extend([pesos(item.unit_price), pesos(line_amount)])
-        for width, value in zip(widths, values):
-            pdf.cell(width, 7, clip(pdf, value, width), border=1)
-        pdf.ln()
+        rows.append(values)
+    write_wrapped_table(pdf, headers, rows, widths)
 
 
 def write_purchase_table(pdf: FPDF, order: SalesOrder) -> None:
