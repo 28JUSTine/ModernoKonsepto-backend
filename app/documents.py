@@ -15,6 +15,7 @@ from fpdf import FPDF
 from .letterhead import LetterheadPDF, clean_notes, pdf_text
 from .models import SalesOrder
 from .ordering import goods_total, material_label, order_total
+from .reports import payment_label
 
 
 def pesos(amount) -> str:
@@ -140,12 +141,21 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     ]
 
 
+def write_amount_pair(pdf: FPDF, x: float, y: float, label: str, amount: str, line: float) -> None:
+    """A label and its amount, both left aligned, sitting next to each other."""
+    pdf.set_xy(x, y)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(38, line, pdf_text(label))
+    pdf.set_font("Helvetica", size=9)
+    pdf.cell(34, line, pdf_text(amount))
+
+
 def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
-    """Items and fees on the left. Discount, net total, and balance sit on the right, under Amount."""
-    usable = content_width(pdf)
-    half = usable / 2
+    """Two columns of fees and totals, both starting on the left."""
     line = 6
+    column_gap = 8
     balance = Decimal("0.00") if order.balance is None else Decimal(order.balance)
+    still_owed = balance > 0
     left = [
         ("Assistance fee", pesos(order.assistance_fee)),
         ("Items", pesos(goods_total(order))),
@@ -154,37 +164,30 @@ def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
     right = [
         ("Discount", pesos(order.discount_amount)),
         ("Net total", pesos(order_total(order))),
-        ("Balance", pesos(balance)),
+        ("Balance To Pay:" if still_owed else "Balance", pesos(balance)),
     ]
+    if still_owed:
+        right.append(("Payment status", payment_label(order.payment_status)))
     pdf.ln(2)
     y = pdf.get_y()
-    for index in range(3):
-        pdf.set_xy(pdf.l_margin, y)
-        pdf.set_font("Helvetica", "B", 9)
-        pdf.cell(36, line, left[index][0])
-        pdf.set_font("Helvetica", size=9)
-        pdf.cell(half - 36, line, left[index][1])
-        pdf.set_xy(pdf.l_margin + half, y)
-        pdf.set_font("Helvetica", "B", 9)
-        pdf.cell(28, line, right[index][0])
-        pdf.set_font("Helvetica", size=9)
-        pdf.cell(half - 28, line, right[index][1], align="R")
+    right_x = pdf.l_margin + 38 + 34 + column_gap
+    for index, pair in enumerate(left):
+        write_amount_pair(pdf, pdf.l_margin, y, pair[0], pair[1], line)
+        if index < len(right):
+            write_amount_pair(pdf, right_x, y, right[index][0], right[index][1], line)
+        y += line
+    if len(right) > len(left):
+        write_amount_pair(pdf, right_x, y, right[-1][0], right[-1][1], line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
 
 
 def write_net_total(pdf: FPDF, order: SalesOrder) -> None:
-    """The sales order keeps only the net total, on the right under Amount."""
-    usable = content_width(pdf)
-    half = usable / 2
+    """The sales order keeps only the net total, on the left under the materials."""
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
-    pdf.set_xy(pdf.l_margin + half, y)
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(28, line, "Net total")
-    pdf.set_font("Helvetica", size=9)
-    pdf.cell(half - 28, line, pesos(order_total(order)), align="R")
+    write_amount_pair(pdf, pdf.l_margin, y, "Net total", pesos(order_total(order)), line)
     pdf.set_xy(pdf.l_margin, y + line)
 
 
@@ -260,11 +263,6 @@ def combined_purchase_pdf(collection: dict, notes: str = "") -> bytes:
         pdf.cell(0, 8, "Additional items", new_x="LMARGIN", new_y="NEXT")
         extra_rows = [[line["name"], str(line["quantity"])] for line in collection["extras"]]
         write_wrapped_table(pdf, ["Item", "Qty"], extra_rows, [usable * 0.84, usable * 0.16])
-        pdf.ln(4)
-    if collection["order_numbers"]:
-        pdf.set_font("Helvetica", size=9)
-        numbers = ", ".join(collection["order_numbers"])
-        pdf.multi_cell(0, 5, pdf_text(f"Collected from DR No. {numbers}"), new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
 
 
