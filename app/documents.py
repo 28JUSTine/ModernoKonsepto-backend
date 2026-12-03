@@ -198,7 +198,7 @@ def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> byt
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
-    write_material_table(pdf, order, include_prices=True)
+    write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_net_total(pdf, order)
     return bytes(pdf.output())
 
@@ -215,7 +215,7 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -
     pdf.set_font("Helvetica", size=9)
     pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
-    write_material_table(pdf, order, include_prices=True)
+    write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_price_columns(pdf, order)
     return bytes(pdf.output())
 
@@ -242,8 +242,55 @@ def purchase_order_pdf(order: SalesOrder) -> bytes:
     return bytes(pdf.output())
 
 
-def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool) -> None:
+def write_wrapped_table(pdf: FPDF, headers: list[str], rows: list[list[str]], widths: list[float]) -> None:
+    """A table whose cells wrap, so a long internal code is not cut off."""
+    line = 4
+    pdf.set_font("Helvetica", "B", 8)
+    for width, header in zip(widths, headers):
+        pdf.cell(width, 6, header, border=1)
+    pdf.ln()
+    for values in rows:
+        pdf.set_font("Helvetica", size=8)
+        heights = []
+        for width, value in zip(widths, values):
+            lines = pdf.multi_cell(width - 2, line, pdf_text(value or "-"), dry_run=True, output="LINES")
+            heights.append(max(line, len(lines) * line))
+        row_height = max(heights)
+        if pdf.get_y() + row_height > pdf.page_break_trigger:
+            pdf.add_page()
+        y = pdf.get_y()
+        x = pdf.l_margin
+        for width, value in zip(widths, values):
+            pdf.rect(x, y, width, row_height)
+            pdf.set_xy(x + 1, y)
+            pdf.multi_cell(width - 2, line, pdf_text(value or "-"), new_x="LMARGIN", new_y="NEXT")
+            x += width
+        pdf.set_xy(pdf.l_margin, y + row_height)
+
+
+def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool, include_staff: bool = False) -> None:
     usable = content_width(pdf)
+    if include_staff:
+        headers = ["Material", "Warehouse", "Internal code", "Qty"]
+        widths = [usable * 0.34, usable * 0.14, usable * 0.36, usable * 0.16]
+        if include_prices:
+            headers = ["Material", "Warehouse", "Internal code", "Qty", "Unit price", "Amount"]
+            widths = [usable * 0.24, usable * 0.12, usable * 0.28, usable * 0.08, usable * 0.14, usable * 0.14]
+        rows = []
+        for item in order.items:
+            line_amount = Decimal(item.quantity) * Decimal(item.unit_price)
+            values = [
+                material_label(item.material),
+                item.material.warehouse or "-",
+                item.material.internal_code or "-",
+                str(item.quantity),
+            ]
+            if include_prices:
+                values.extend([pesos(item.unit_price), pesos(line_amount)])
+            rows.append(values)
+        write_wrapped_table(pdf, headers, rows, widths)
+        return
+
     if include_prices:
         widths = [usable * 0.46, usable * 0.14, usable * 0.20, usable * 0.20]
         headers = ["Material", "Qty", "Unit price", "Amount"]
@@ -269,35 +316,4 @@ def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool) -> 
 
 def write_purchase_table(pdf: FPDF, order: SalesOrder) -> None:
     """Supplier copy: the shade, the internal code, and the warehouse. No prices."""
-    usable = content_width(pdf)
-    widths = [usable * 0.30, usable * 0.40, usable * 0.14, usable * 0.16]
-    headers = ["Material", "Internal code", "Warehouse", "Qty"]
-    line = 4
-    pdf.set_font("Helvetica", "B", 8)
-    for width, header in zip(widths, headers):
-        pdf.cell(width, 6, header, border=1)
-    pdf.ln()
-
-    for item in order.items:
-        values = [
-            material_label(item.material),
-            item.material.internal_code or "-",
-            item.material.warehouse or "-",
-            str(item.quantity),
-        ]
-        pdf.set_font("Helvetica", size=8)
-        heights = []
-        for width, value in zip(widths, values):
-            lines = pdf.multi_cell(width, line, pdf_text(value), dry_run=True, output="LINES")
-            heights.append(max(line, len(lines) * line))
-        row_height = max(heights)
-        if pdf.get_y() + row_height > pdf.page_break_trigger:
-            pdf.add_page()
-        y = pdf.get_y()
-        x = pdf.l_margin
-        for width, value in zip(widths, values):
-            pdf.rect(x, y, width, row_height)
-            pdf.set_xy(x + 1, y)
-            pdf.multi_cell(width - 2, line, pdf_text(value or "-"), new_x="LMARGIN", new_y="NEXT")
-            x += width
-        pdf.set_xy(pdf.l_margin, y + row_height)
+    write_material_table(pdf, order, include_prices=False, include_staff=True)

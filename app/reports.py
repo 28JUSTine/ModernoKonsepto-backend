@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .access import seller_slugs
 from .models import PageName, PaymentMode, User
-from .ordering import goods_total, list_orders, order_total
+from .ordering import goods_total, list_orders, material_label, order_total
 from .serialize import money
 
 PH_TIME = timezone(timedelta(hours=8))
@@ -160,6 +160,18 @@ def order_cost(order) -> Decimal | None:
     return total.quantize(Decimal("0.01"))
 
 
+def materials_text(order) -> str:
+    """Shade, warehouse, and internal code for each line. Reports are staff copies."""
+    lines = []
+    for item in order.items:
+        warehouse = item.material.warehouse or "-"
+        code = item.material.internal_code or "-"
+        lines.append(f"{item.quantity} x {material_label(item.material)} ({warehouse} / {code})")
+    if not lines:
+        return "-"
+    return "; ".join(lines)
+
+
 def payment_label(status: str) -> str:
     if status == "paid":
         return "Paid"
@@ -178,6 +190,7 @@ def base_row(order) -> dict:
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
         "payment_status": payment_label(order.payment_status),
+        "materials": materials_text(order),
         "goods_total": money(goods),
         "delivery_fee": money(order.delivery_fee),
         "total": money(order_total(order)),
