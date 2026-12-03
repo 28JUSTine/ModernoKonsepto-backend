@@ -35,7 +35,7 @@ PERMISSIONS = [
     ("orders.view", "View orders"),
     ("orders.create", "Create orders"),
     ("orders.update", "Update orders"),
-    ("orders.balance", "Edit balance"),
+    ("orders.balance", "Edit paid amount"),
     ("orders.purchase", "Generate purchase orders"),
     ("quotations.view", "View quotations"),
     ("quotations.create", "Create quotations"),

@@ -194,6 +194,8 @@ def base_row(order) -> dict:
         "goods_total": money(goods),
         "delivery_fee": money(order.delivery_fee),
         "total": money(order_total(order)),
+        "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
+        "balance": money(Decimal("0.00") if order.balance is None else order.balance),
     }
 
 
@@ -212,11 +214,15 @@ def report_totals(rows: list[dict], accounting: bool) -> dict:
     goods = sum((Decimal(str(row["goods_total"])) for row in rows), Decimal("0.00"))
     fees = sum((Decimal(str(row["delivery_fee"])) for row in rows), Decimal("0.00"))
     grand = sum((Decimal(str(row["total"])) for row in rows), Decimal("0.00"))
+    paid = sum((Decimal(str(row["paid_amount"] or 0)) for row in rows), Decimal("0.00"))
+    owed = sum((Decimal(str(row["balance"] or 0)) for row in rows), Decimal("0.00"))
     totals = {
         "order_count": len(rows),
         "goods_total": money(goods),
         "delivery_fee": money(fees),
         "total": money(grand),
+        "paid_amount": money(paid),
+        "balance": money(owed),
     }
     if not accounting:
         return totals

@@ -150,49 +150,62 @@ def write_amount_pair(pdf: FPDF, x: float, y: float, label: str, amount: str, li
     pdf.cell(34, line, pdf_text(amount))
 
 
+def owed_amount(order: SalesOrder) -> Decimal:
+    if order.balance is None:
+        return Decimal("0.00")
+    return Decimal(order.balance)
+
+
+def payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
+    """Net total, what was paid, and what is still owed."""
+    owed = owed_amount(order)
+    paid = "-" if order.paid_amount is None else pesos(order.paid_amount)
+    lines = [
+        ("Net total", pesos(order_total(order))),
+        ("Paid amount", paid),
+        ("Balance To Pay:" if owed > 0 else "Balance", pesos(owed)),
+    ]
+    if owed > 0:
+        lines.append(("Payment status", payment_label(order.payment_status)))
+    return lines
+
+
 def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
     """Two columns of fees and totals, both starting on the left."""
     line = 6
     column_gap = 8
-    balance = Decimal("0.00") if order.balance is None else Decimal(order.balance)
-    still_owed = balance > 0
     left = [
         ("Assistance fee", pesos(order.assistance_fee)),
         ("Items", pesos(goods_total(order))),
         ("Delivery fee", pesos(order.delivery_fee)),
     ]
-    right = [
-        ("Discount", pesos(order.discount_amount)),
-        ("Net total", pesos(order_total(order))),
-        ("Balance To Pay:" if still_owed else "Balance", pesos(balance)),
-    ]
-    if still_owed:
-        right.append(("Payment status", payment_label(order.payment_status)))
+    right = [("Discount", pesos(order.discount_amount)), *payment_lines(order)]
     pdf.ln(2)
     y = pdf.get_y()
     right_x = pdf.l_margin + 38 + 34 + column_gap
-    for index, pair in enumerate(left):
-        write_amount_pair(pdf, pdf.l_margin, y, pair[0], pair[1], line)
+    row_count = max(len(left), len(right))
+    for index in range(row_count):
+        if index < len(left):
+            write_amount_pair(pdf, pdf.l_margin, y, left[index][0], left[index][1], line)
         if index < len(right):
             write_amount_pair(pdf, right_x, y, right[index][0], right[index][1], line)
-        y += line
-    if len(right) > len(left):
-        write_amount_pair(pdf, right_x, y, right[-1][0], right[-1][1], line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
 
 
 def write_net_total(pdf: FPDF, order: SalesOrder) -> None:
-    """The sales order keeps only the net total, on the left under the materials."""
+    """The sales order shows the net total, the paid amount, and the balance on the left."""
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
-    write_amount_pair(pdf, pdf.l_margin, y, "Net total", pesos(order_total(order)), line)
-    pdf.set_xy(pdf.l_margin, y + line)
+    for label, amount in payment_lines(order):
+        write_amount_pair(pdf, pdf.l_margin, y, label, amount, line)
+        y += line
+    pdf.set_xy(pdf.l_margin, y)
 
 
 def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
-    """Item prices stay in the table. The only total under it is the net total."""
+    """Item prices stay in the table. Under it: the net total, the paid amount, and the balance."""
     pdf = LetterheadPDF(
         "Sales Order",
         printed_notes(order, include_admin_notes),
