@@ -19,6 +19,7 @@ from .models import (
     DeliveryMode,
     DiscountType,
     Material,
+    OrderPayment,
     PageName,
     PaymentMode,
     SalesOrder,
@@ -39,6 +40,7 @@ def load_order(db: Session, order_id: int) -> SalesOrder | None:
             joinedload(SalesOrder.delivery_mode),
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
+            joinedload(SalesOrder.payments),
         )
         .where(SalesOrder.id == order_id)
     )
@@ -54,6 +56,7 @@ def _order_options():
         joinedload(SalesOrder.delivery_mode),
         joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
         joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
+        joinedload(SalesOrder.payments),
     )
 
 
@@ -182,12 +185,45 @@ def cash_on_delivery(payment: PaymentMode | None) -> bool:
     return bool(payment and payment.name.strip().casefold() == "cash on delivery")
 
 
+def payment_updates_total(order: SalesOrder) -> Decimal:
+    total = sum((Decimal(row.amount) for row in order.payments), Decimal("0.00"))
+    return total.quantize(Decimal("0.01"))
+
+
+def starting_balance(order: SalesOrder, payment: PaymentMode | None = None) -> Decimal | None:
+    """What was left after the original paid amount, before any later payment."""
+    net = order_total(order)
+    mode = payment or order.payment_mode
+    if order.paid_amount is None:
+        return net if cash_on_delivery(mode) else None
+    remaining = (net - Decimal(order.paid_amount)).quantize(Decimal("0.01"))
+    if remaining == 0:
+        return None
+    return remaining
+
+
+def settle_balance(order: SalesOrder, payment: PaymentMode | None = None) -> None:
+    """The balance left is the original remainder minus later payments."""
+    net = order_total(order)
+    base = starting_balance(order, payment)
+    added = payment_updates_total(order)
+    if base is None:
+        if added > 0:
+            raise HTTPException(status_code=422, detail="This order is already paid, so a payment update does not apply.")
+        order.balance = None
+    else:
+        if added > base:
+            raise HTTPException(status_code=422, detail="The payment updates are more than the balance left.")
+        remaining = (base - added).quantize(Decimal("0.01"))
+        order.balance = None if remaining == 0 else remaining
+    order.payment_status = payment_status_for(order.balance, net)
+
+
 def apply_paid_amount(order: SalesOrder, paid_amount: Decimal | None, payment: PaymentMode) -> None:
-    """Balance is the net total minus the paid amount. A blank amount follows the payment method."""
+    """The original paid amount. A blank amount follows the payment method. Later payments stay separate."""
     net = order_total(order)
     if paid_amount is None:
         order.paid_amount = None
-        order.balance = net if cash_on_delivery(payment) else None
     else:
         paid = Decimal(paid_amount).quantize(Decimal("0.01"))
         if paid == 0:
@@ -197,9 +233,23 @@ def apply_paid_amount(order: SalesOrder, paid_amount: Decimal | None, payment: P
         if paid > net:
             raise HTTPException(status_code=422, detail="The paid amount cannot be more than the net total.")
         order.paid_amount = paid
-        remaining = (net - paid).quantize(Decimal("0.01"))
-        order.balance = None if remaining == 0 else remaining
-    order.payment_status = payment_status_for(order.balance, net)
+    settle_balance(order, payment)
+
+
+def add_payment_update(db: Session, order: SalesOrder, amount: Decimal) -> None:
+    """Add a later payment. The original paid amount is left as it was first saved."""
+    if order.payment_status != "partial":
+        raise HTTPException(status_code=422, detail="Record a payment update only when the order is partially paid.")
+    paid = Decimal(amount).quantize(Decimal("0.01"))
+    if paid <= 0:
+        raise HTTPException(status_code=422, detail="Enter the amount received.")
+    owed = Decimal("0.00") if order.balance is None else Decimal(order.balance)
+    if paid > owed:
+        raise HTTPException(status_code=422, detail="The update cannot be more than the balance left.")
+    update = OrderPayment(amount=paid, created_at=datetime.now(timezone.utc))
+    order.payments.append(update)
+    db.add(update)
+    settle_balance(order)
 
 
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:
@@ -354,6 +404,10 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "payment_status": order.payment_status or "unpaid",
         "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
         "balance": None if order.balance is None else money(order.balance),
+        "payment_updates": [
+            {"id": row.id, "amount": money(row.amount), "paid_on": row.created_at.isoformat() if row.created_at else ""}
+            for row in sorted(order.payments, key=lambda row: row.created_at or datetime.min.replace(tzinfo=timezone.utc))
+        ],
         "discount_scope": order.discount_scope or "order",
         "manual_discount": money(order.manual_discount),
         "first_name": order.first_name,

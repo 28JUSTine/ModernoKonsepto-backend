@@ -14,7 +14,7 @@ from fpdf import FPDF
 
 from .letterhead import LetterheadPDF, clean_notes, pdf_text
 from .models import SalesOrder
-from .ordering import goods_total, material_label, order_total
+from .ordering import goods_total, material_label, order_total, payment_status_for, starting_balance
 from .reports import payment_label
 
 
@@ -141,52 +141,78 @@ def receipt_details(order: SalesOrder) -> list[tuple[str, str, str, str]]:
     ]
 
 
+PAIR_LABEL = 38
+PAIR_AMOUNT = 34
+COLUMN_GAP = 8
+
+
 def write_amount_pair(pdf: FPDF, x: float, y: float, label: str, amount: str, line: float) -> None:
     """A label and its amount, both left aligned, sitting next to each other."""
     pdf.set_xy(x, y)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(38, line, pdf_text(label))
+    pdf.cell(PAIR_LABEL, line, pdf_text(label))
     pdf.set_font("Helvetica", size=9)
-    pdf.cell(34, line, pdf_text(amount))
+    pdf.cell(PAIR_AMOUNT, line, pdf_text(amount))
 
 
-def owed_amount(order: SalesOrder) -> Decimal:
-    if order.balance is None:
+def block_start(pdf: FPDF, columns: int) -> float:
+    """The totals sit on the right. One column or two, the block ends at the right margin."""
+    width = PAIR_LABEL + PAIR_AMOUNT
+    if columns == 2:
+        width = width + COLUMN_GAP + PAIR_LABEL + PAIR_AMOUNT
+    usable = content_width(pdf)
+    return pdf.l_margin + max(usable - width, 0)
+
+
+def shown_balance(balance: Decimal | None) -> Decimal:
+    if balance is None:
         return Decimal("0.00")
-    return Decimal(order.balance)
+    return Decimal(balance)
 
 
-def payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
-    """Net total, what was paid, and what is still owed."""
-    owed = owed_amount(order)
+def payment_lines(order: SalesOrder, balance: Decimal | None, status: str, always_status: bool = False) -> list[tuple[str, str]]:
+    """Net total, the original paid amount, the balance, and the payment status."""
+    owed = shown_balance(balance)
+    still_owed = owed > 0
     paid = "-" if order.paid_amount is None else pesos(order.paid_amount)
     lines = [
         ("Net total", pesos(order_total(order))),
         ("Paid amount", paid),
-        ("Balance To Pay:" if owed > 0 else "Balance", pesos(owed)),
+        ("Balance To Pay:" if still_owed else "Balance", pesos(owed)),
     ]
-    if owed > 0:
-        lines.append(("Payment status", payment_label(order.payment_status)))
+    if still_owed or always_status:
+        lines.append(("Payment status", payment_label(status)))
     return lines
 
 
-def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
-    """Two columns of fees and totals, both starting on the left."""
+def original_payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
+    """The first receipt keeps the balance from the original paid amount."""
+    balance = starting_balance(order)
+    status = payment_status_for(balance, order_total(order))
+    return payment_lines(order, balance, status)
+
+
+def current_payment_lines(order: SalesOrder) -> list[tuple[str, str]]:
+    """The updated receipt uses the balance left after later payments."""
+    return payment_lines(order, order.balance, order.payment_status or "unpaid", always_status=True)
+
+
+def write_price_columns(pdf: FPDF, order: SalesOrder, lines: list[tuple[str, str]] | None = None) -> None:
+    """Two columns of fees and totals, placed on the right."""
     line = 6
-    column_gap = 8
     left = [
         ("Assistance fee", pesos(order.assistance_fee)),
         ("Items", pesos(goods_total(order))),
         ("Delivery fee", pesos(order.delivery_fee)),
     ]
-    right = [("Discount", pesos(order.discount_amount)), *payment_lines(order)]
+    right = [("Discount", pesos(order.discount_amount)), *(lines or original_payment_lines(order))]
     pdf.ln(2)
     y = pdf.get_y()
-    right_x = pdf.l_margin + 38 + 34 + column_gap
-    row_count = max(len(left), len(right))
-    for index in range(row_count):
+    origin = block_start(pdf, 2)
+    right_x = origin + PAIR_LABEL + PAIR_AMOUNT + COLUMN_GAP
+    for index in range(max(len(left), len(right))):
         if index < len(left):
-            write_amount_pair(pdf, pdf.l_margin, y, left[index][0], left[index][1], line)
+            write_amount_pair(pdf, origin, y, left[index][0], left[index][1], line)
         if index < len(right):
             write_amount_pair(pdf, right_x, y, right[index][0], right[index][1], line)
         y += line
@@ -194,12 +220,38 @@ def write_price_columns(pdf: FPDF, order: SalesOrder) -> None:
 
 
 def write_net_total(pdf: FPDF, order: SalesOrder) -> None:
-    """The sales order shows the net total, the paid amount, and the balance on the left."""
+    """The sales order shows the net total, the paid amount, and the balance on the right."""
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
-    for label, amount in payment_lines(order):
-        write_amount_pair(pdf, pdf.l_margin, y, label, amount, line)
+    origin = block_start(pdf, 1)
+    for label, amount in original_payment_lines(order):
+        write_amount_pair(pdf, origin, y, label, amount, line)
+        y += line
+    pdf.set_xy(pdf.l_margin, y)
+
+
+def paid_on(moment) -> str:
+    if moment is None:
+        return "-"
+    return moment.strftime("%Y-%m-%d")
+
+
+def write_payment_updates(pdf: FPDF, order: SalesOrder) -> None:
+    """Each later payment, on the right under the totals."""
+    updates = sorted(order.payments, key=lambda row: row.created_at or row.id)
+    if not updates:
+        return
+    line = 6
+    pdf.ln(2)
+    y = pdf.get_y()
+    origin = block_start(pdf, 1)
+    pdf.set_xy(origin, y)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(PAIR_LABEL + PAIR_AMOUNT, line, "Payment updates")
+    y += line
+    for update in updates:
+        write_amount_pair(pdf, origin, y, paid_on(update.created_at), pesos(update.amount), line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
 
@@ -233,6 +285,25 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_price_columns(pdf, order)
+    return bytes(pdf.output())
+
+
+def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+    """The same receipt, with later payments, the balance left, and the current status."""
+    pdf = LetterheadPDF(
+        "Updated Receipt",
+        printed_notes(order, include_admin_notes),
+        page_name=page_on_order(order),
+        labeled_notes=True,
+    )
+    write_info_rows(pdf, receipt_details(order))
+    pdf.ln(2)
+    pdf.set_font("Helvetica", size=9)
+    pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+    write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
+    write_price_columns(pdf, order, current_payment_lines(order))
+    write_payment_updates(pdf, order)
     return bytes(pdf.output())
 
 

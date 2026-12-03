@@ -35,7 +35,7 @@ PERMISSIONS = [
     ("orders.view", "View orders"),
     ("orders.create", "Create orders"),
     ("orders.update", "Update orders"),
-    ("orders.balance", "Edit paid amount"),
+    ("orders.balance", "Record a payment update"),
     ("orders.purchase", "Generate purchase orders"),
     ("quotations.view", "View quotations"),
     ("quotations.create", "Create quotations"),
@@ -168,6 +168,10 @@ def permission_for(path: str, method: str) -> str | None:
     if rest.startswith("/orders"):
         if rest.endswith("/balance") and method == "PATCH":
             return "orders.balance"
+        if rest.endswith("/payment-update") and method == "POST":
+            return "orders.balance"
+        if rest.endswith("/updated-receipt.pdf") and method == "GET":
+            return "orders.update"
         if rest.endswith("/purchase-order.pdf"):
             return "orders.purchase" if method == "GET" else None
         if rest.endswith("/sales-order.pdf") or rest.endswith("/delivery-receipt.pdf"):

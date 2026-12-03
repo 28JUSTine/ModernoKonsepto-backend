@@ -172,6 +172,19 @@ def materials_text(order) -> str:
     return "; ".join(lines)
 
 
+def updates_text(order) -> str:
+    """Later payments, so a report can trace what was added after the original paid amount."""
+    rows = sorted(order.payments, key=lambda row: row.created_at or row.id)
+    if not rows:
+        return "-"
+    parts = []
+    for row in rows:
+        when = sold_on(row.created_at).isoformat() if row.created_at else "-"
+        amount = Decimal(row.amount).quantize(Decimal("0.01"))
+        parts.append(f"{when} PHP {amount:,.2f}")
+    return "; ".join(parts)
+
+
 def payment_label(status: str) -> str:
     if status == "paid":
         return "Paid"
@@ -195,6 +208,8 @@ def base_row(order) -> dict:
         "delivery_fee": money(order.delivery_fee),
         "total": money(order_total(order)),
         "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
+        "payment_updates": updates_text(order),
+        "payment_update_total": money(sum((Decimal(row.amount) for row in order.payments), Decimal("0.00"))),
         "balance": money(Decimal("0.00") if order.balance is None else order.balance),
     }
 
@@ -216,12 +231,14 @@ def report_totals(rows: list[dict], accounting: bool) -> dict:
     grand = sum((Decimal(str(row["total"])) for row in rows), Decimal("0.00"))
     paid = sum((Decimal(str(row["paid_amount"] or 0)) for row in rows), Decimal("0.00"))
     owed = sum((Decimal(str(row["balance"] or 0)) for row in rows), Decimal("0.00"))
+    updates = sum((Decimal(str(row["payment_update_total"] or 0)) for row in rows), Decimal("0.00"))
     totals = {
         "order_count": len(rows),
         "goods_total": money(goods),
         "delivery_fee": money(fees),
         "total": money(grand),
         "paid_amount": money(paid),
+        "payment_updates": money(updates),
         "balance": money(owed),
     }
     if not accounting:
