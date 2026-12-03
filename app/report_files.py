@@ -17,6 +17,7 @@ SALES_COLUMNS = [
     ("page_name", "Page"),
     ("payment_mode", "Payment"),
     ("payment_status", "Payment status"),
+    ("materials", "Materials"),
     ("goods_total", "Items"),
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
@@ -150,23 +151,57 @@ def display(value, key: str) -> str:
     return pdf_text(value)
 
 
-def column_width(index: int, count: int) -> float:
+PREFERRED_WIDTH = {
+    "date": 18,
+    "order_number": 24,
+    "buyer_name": 26,
+    "seller_name": 22,
+    "page_name": 20,
+    "payment_mode": 18,
+    "payment_status": 22,
+    "materials": 62,
+    "goods_total": 16,
+    "delivery_fee": 18,
+    "total": 16,
+    "cost_total": 18,
+    "margin": 16,
+}
+
+
+def column_width(key: str, columns: list[tuple[str, str]]) -> float:
     usable = 273
-    if count <= 9:
-        widths = [24, 32, 42, 36, 30, 28, 27, 26, 28]
-    else:
-        widths = [22, 28, 34, 30, 26, 24, 22, 22, 22, 22, 21]
-    return widths[index] if index < len(widths) else usable / count
+    chosen = [PREFERRED_WIDTH.get(name, 18) for name, _label in columns]
+    scale = usable / sum(chosen)
+    return PREFERRED_WIDTH.get(key, 18) * scale
 
 
 def draw_header(pdf: FPDF, columns: list[tuple[str, str]]) -> None:
-    pdf.set_font("Helvetica", "B", 8)
-    for index, (_, label) in enumerate(columns):
-        pdf.cell(column_width(index, len(columns)), 7, label, border=1)
+    pdf.set_font("Helvetica", "B", 7)
+    for key, label in columns:
+        pdf.cell(column_width(key, columns), 7, label, border=1)
     pdf.ln()
 
 
 def draw_row(pdf: FPDF, columns: list[tuple[str, str]], values: list[str]) -> None:
-    for index, value in enumerate(values):
-        pdf.cell(column_width(index, len(columns)), 6, value[:28], border=1)
-    pdf.ln()
+    """Wrap each cell so a material code is printed in full."""
+    line = 3.5
+    pdf.set_font("Helvetica", size=7)
+    heights = []
+    for (key, _label), value in zip(columns, values):
+        width = column_width(key, columns) - 1
+        lines = pdf.multi_cell(width, line, value or "-", dry_run=True, output="LINES")
+        heights.append(max(line, len(lines) * line))
+    row_height = max(heights)
+    if pdf.get_y() + row_height > pdf.page_break_trigger:
+        pdf.add_page()
+        draw_header(pdf, columns)
+        pdf.set_font("Helvetica", size=7)
+    y = pdf.get_y()
+    x = pdf.l_margin
+    for (key, _label), value in zip(columns, values):
+        width = column_width(key, columns)
+        pdf.rect(x, y, width, row_height)
+        pdf.set_xy(x + 0.5, y)
+        pdf.multi_cell(width - 1, line, value or "-", new_x="LMARGIN", new_y="NEXT")
+        x += width
+    pdf.set_xy(pdf.l_margin, y + row_height)
