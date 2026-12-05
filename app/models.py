@@ -87,6 +87,8 @@ class Material(Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
     features: Mapped[list] = mapped_column(JSON, default=list)
+    accessories: Mapped[list] = mapped_column(JSON, default=list)
+    profile_url: Mapped[str] = mapped_column(String(300), default="")
     specs: Mapped[dict] = mapped_column(JSON, default=dict)
     price_label: Mapped[str] = mapped_column(String(160))
     selling_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))

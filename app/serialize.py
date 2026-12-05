@@ -44,9 +44,11 @@ def public_material(material: Material) -> dict:
         "slug": material.slug,
         "name": material.name,
         "category": material.category.slug,
-        "summary": material.summary,
-        "description": material.description,
+        "summary": "",
+        "description": "",
         "features": material.features or [],
+        "accessories": material.accessories or [],
+        "profile_url": material.profile_url or "",
         "specs": material.specs or {},
         "price": material.price_label,
         "selling_price": money(material.selling_price),
@@ -109,17 +111,25 @@ def public_group(rows: list[Material], include_prices: bool) -> dict:
         price_label = None
         selling = None
     colors = []
+    features = []
     for row in rows:
+        parts = row.specs or {}
         colors.append(
             {
                 "name": _shade_label(row, rows),
                 "hex": shade_hex(row.shade or row.name),
                 "dimensions": row.dimensions or "",
+                "height": parts.get("Height", ""),
+                "width": parts.get("Width", ""),
+                "thickness": parts.get("Thickness", ""),
                 "selling_price": money(row.selling_price) if include_prices else None,
+                "accessories": row.accessories or [],
+                "profile_url": row.profile_url or "",
             }
         )
-    sizes = {row.dimensions for row in rows if row.dimensions}
-    specs = {"Dimensions": next(iter(sizes))} if len(sizes) == 1 else {}
+        for feature in row.features or []:
+            if feature not in features:
+                features.append(feature)
     return {
         "slug": _group_slug(first),
         "name": first.name,
@@ -127,10 +137,10 @@ def public_group(rows: list[Material], include_prices: bool) -> dict:
         "category_name": first.category.name,
         "subcategory": first.subcategory or "",
         "application": _application(rows),
-        "summary": first.summary,
-        "description": first.description,
-        "features": first.features or [],
-        "specs": specs,
+        "summary": "",
+        "description": "",
+        "features": features,
+        "specs": {},
         "price": price_label,
         "selling_price": selling,
         "colors": colors,

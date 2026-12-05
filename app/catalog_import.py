@@ -15,9 +15,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Category, Material
+from .product_sheet import (
+    combine_accessories,
+    diagram_for,
+    features_for,
+    read_diagrams,
+    read_features,
+    read_row_accessories,
+    read_shared_accessories,
+    shared_for,
+    split_dimensions,
+)
 
 ROWS_PATH = Path(__file__).with_name("catalog_rows.json")
-SHEET_PATH = Path(__file__).resolve().parents[2] / "All_Products.xlsx"
+SHEET_PATH = Path(__file__).resolve().parents[2] / "V1_All_Products.xlsx"
+OLDER_SHEET_PATH = Path(__file__).resolve().parents[2] / "All_Products.xlsx"
 
 CATEGORIES = [
     ("wall", "Wall", "Wall finishes for indoor and outdoor spaces.", "/media/products/wpc-fluted-half-round.jpg", ["#c4a574", "#5c3a21", "#f4f1ea"]),
@@ -212,8 +224,8 @@ def read_workbook(path: Path) -> list[dict]:
     raw = []
     for sheet_name in ("INDOOR", "OUTDOOR"):
         sheet = book[sheet_name]
-        for row in sheet.iter_rows(min_row=2, max_col=10, values_only=True):
-            if all(cell is None or str(cell).strip() == "" for cell in row):
+        for row in sheet.iter_rows(min_row=2, max_col=33, values_only=True):
+            if all(cell is None or str(cell).strip() == "" for cell in row[:10]):
                 continue
             _filled(current, row)
             name = "" if row[3] is None else str(row[3]).strip()
@@ -234,6 +246,7 @@ def read_workbook(path: Path) -> list[dict]:
                     "dimensions": "" if row[7] is None else str(row[7]).strip(),
                     "cost": parse_money(row[8]),
                     "selling_price": parse_money(row[9]),
+                    "accessories": read_row_accessories(row),
                     "note": note,
                 }
             )
@@ -246,26 +259,34 @@ def read_workbook(path: Path) -> list[dict]:
             continue
         if earlier["application"] != item["application"]:
             earlier["application"] = "both"
-    return list(by_code.values())
+        earlier["accessories"] = combine_accessories(earlier["accessories"], item["accessories"])
+    items = list(by_code.values())
+    _attach_page_details(book, items)
+    return items
+
+
+def _attach_page_details(book, items: list[dict]) -> None:
+    """Features, shared accessories, and the profile drawing come from the other sheets."""
+    features = read_features(book["PRODUCT FEATURES"]) if "PRODUCT FEATURES" in book.sheetnames else {}
+    diagrams = read_diagrams(book["CLOSE UP DIMENSIONS"]) if "CLOSE UP DIMENSIONS" in book.sheetnames else {"name": {}, "warehouse": {}}
+    shared = read_shared_accessories(book["OTHER ACCESSORIES"]) if "OTHER ACCESSORIES" in book.sheetnames else {}
+    for item in items:
+        item["features"] = features_for(features, item["application"], item["category"], item["subcategory"], item["name"])
+        item["profile_url"] = diagram_for(diagrams, item["subcategory"], item["name"], item["warehouse"])
+        item["accessories"] = combine_accessories(
+            item.get("accessories", []),
+            shared_for(shared, item["application"], item["category"], item["subcategory"], item["name"]),
+        )
+        item["dimension_parts"] = split_dimensions(item["dimensions"])
 
 
 def rows_for_database(source: list[dict]) -> list[dict]:
-    """Add the photo, the buyer-facing copy, and the price text."""
+    """Add the photo and the price text. The product page no longer uses a written summary."""
     prepared = []
     for item in source:
         if item["selling_price"] is None:
             continue
-        image, sample = choose_image(item["subcategory"], item["name"], item["shade"], item["warehouse"])
-        use = "indoor and outdoor" if item["application"] == "both" else item["application"]
-        summary = f"{item['name']} in {item['shade']}. A {item['subcategory']} for {use} use."
-        description = (
-            f"{item['name']} is part of the {item['subcategory']} range. "
-            f"The size on this shade is {item['dimensions'] or 'still being confirmed'}."
-        )
-        if item["note"]:
-            description = f"{description} {item['note']}"
-        if sample:
-            description = f"{description} The photo is a sample until the finish photo is added."
+        image, _sample = choose_image(item["subcategory"], item["name"], item["shade"], item["warehouse"])
         prepared.append(
             {
                 "application": item["application"],
@@ -276,19 +297,36 @@ def rows_for_database(source: list[dict]) -> list[dict]:
                 "shade": item["shade"],
                 "internal_code": item["internal_code"],
                 "dimensions": item["dimensions"],
+                "dimension_parts": item.get("dimension_parts", {}),
                 "cost": f"{item['cost']:.2f}" if item["cost"] is not None else None,
                 "selling_price": f"{item['selling_price']:.2f}",
                 "image": image,
-                "summary": summary,
-                "description": description,
+                "summary": "",
+                "description": "",
+                "features": item.get("features", []),
+                "accessories": item.get("accessories", []),
+                "profile_url": item.get("profile_url", ""),
                 "featured": item["name"] in FEATURED_NAMES,
             }
         )
     return prepared
 
 
+def sheet_path() -> Path | None:
+    if SHEET_PATH.exists():
+        return SHEET_PATH
+    if OLDER_SHEET_PATH.exists():
+        return OLDER_SHEET_PATH
+    return None
+
+
 def load_rows() -> list[dict]:
-    return json.loads(ROWS_PATH.read_text(encoding="utf-8"))
+    path = sheet_path()
+    if path is not None:
+        return rows_for_database(read_workbook(path))
+    if ROWS_PATH.exists():
+        return json.loads(ROWS_PATH.read_text(encoding="utf-8"))
+    return []
 
 
 def _slug(value: str) -> str:
@@ -354,10 +392,12 @@ def apply_catalog(db: Session) -> None:
                 slug=_unique_slug(db, item["internal_code"]),
                 name=item["name"],
                 category_id=category.id,
-                summary=item["summary"],
-                description=item["description"],
-                features=[],
-                specs={"Dimensions": item["dimensions"]} if item["dimensions"] else {},
+                summary="",
+                description="",
+                features=item.get("features", []),
+                accessories=item.get("accessories", []),
+                profile_url=item.get("profile_url", ""),
+                specs=item.get("dimension_parts") or {},
                 price_label=price_label,
                 selling_price=selling,
                 cost=cost,
@@ -378,8 +418,11 @@ def apply_catalog(db: Session) -> None:
             continue
         material.name = item["name"]
         material.category_id = category.id
-        material.summary = item["summary"]
-        material.description = item["description"]
+        material.summary = ""
+        material.description = ""
+        material.features = item.get("features", [])
+        material.accessories = item.get("accessories", [])
+        material.profile_url = item.get("profile_url", "")
         material.price_label = price_label
         material.selling_price = selling
         material.cost = cost
@@ -387,7 +430,7 @@ def apply_catalog(db: Session) -> None:
         material.tags = [item["subcategory"], item["application"]]
         material.featured = item["featured"]
         material.image = item["image"]
-        material.specs = {"Dimensions": item["dimensions"]} if item["dimensions"] else {}
+        material.specs = item.get("dimension_parts") or {}
         material.application = item["application"]
         material.subcategory = item["subcategory"]
         material.shade = item["shade"]
@@ -396,8 +439,10 @@ def apply_catalog(db: Session) -> None:
         material.listed = True
         material.sort_order = sort_order
 
-    if first_import:
-        for material in db.scalars(select(Material)).all():
-            if not material.internal_code:
-                material.listed = False
+    seen = {item["internal_code"] for item in rows}
+    for material in db.scalars(select(Material)).all():
+        if material.internal_code and material.internal_code not in seen:
+            material.listed = False
+        elif first_import and not material.internal_code:
+            material.listed = False
     db.commit()
