@@ -98,6 +98,12 @@ def _application(rows: list[Material]) -> str:
     return "both"
 
 
+def _feature_parts(feature) -> tuple[str, str]:
+    if isinstance(feature, dict):
+        return feature.get("name", ""), feature.get("icon", "")
+    return str(feature or ""), ""
+
+
 def public_group(rows: list[Material], include_prices: bool) -> dict:
     """One product page for every shade of the same material."""
     first = rows[0]
@@ -128,8 +134,9 @@ def public_group(rows: list[Material], include_prices: bool) -> dict:
             }
         )
         for feature in row.features or []:
-            if feature not in features:
-                features.append(feature)
+            name, icon = _feature_parts(feature)
+            if name and not any(item["name"] == name for item in features):
+                features.append({"name": name, "icon": icon})
     return {
         "slug": _group_slug(first),
         "name": first.name,

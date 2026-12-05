@@ -19,6 +19,12 @@ from ..storage import load_data
 router = APIRouter(prefix="/api", tags=["catalog"])
 
 
+def _feature_name(feature) -> str:
+    if isinstance(feature, dict):
+        return feature.get("name", "")
+    return str(feature or "")
+
+
 def _materials(db: Session) -> list[Material]:
     return db.scalars(
         select(Material)
@@ -113,7 +119,7 @@ def list_products(
             for item in products
             if needle in item["name"].lower()
             or needle in item.get("subcategory", "").lower()
-            or any(needle in feature.lower() for feature in item.get("features", []))
+            or any(needle in _feature_name(feature).lower() for feature in item.get("features", []))
             or any(needle in color["name"].lower() for color in item.get("colors", []))
             or any(needle in tag.lower() for tag in item.get("tags", []))
         ]
