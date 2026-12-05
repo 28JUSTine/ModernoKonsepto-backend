@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Category, Material
+from .product_images import attach_local_images
 from .product_sheet import (
     combine_accessories,
     diagram_for,
@@ -278,6 +279,7 @@ def _attach_page_details(book, items: list[dict]) -> None:
             shared_for(shared, item["application"], item["category"], item["subcategory"], item["name"]),
         )
         item["dimension_parts"] = split_dimensions(item["dimensions"])
+    attach_local_images(items)
 
 
 def rows_for_database(source: list[dict]) -> list[dict]:
