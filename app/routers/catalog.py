@@ -112,8 +112,8 @@ def list_products(
             item
             for item in products
             if needle in item["name"].lower()
-            or needle in item["summary"].lower()
             or needle in item.get("subcategory", "").lower()
+            or any(needle in feature.lower() for feature in item.get("features", []))
             or any(needle in color["name"].lower() for color in item.get("colors", []))
             or any(needle in tag.lower() for tag in item.get("tags", []))
         ]

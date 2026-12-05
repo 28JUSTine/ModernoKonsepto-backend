@@ -27,6 +27,7 @@ from ..models import (
 from ..overview import build_overview, build_role_overview
 from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
+from ..product_sheet import split_dimensions
 from ..serialize import admin_material, money
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_role)])
@@ -242,8 +243,6 @@ def update_material(material_id: int, form: MaterialWrite, db: Session = Depends
     material.name = form.name.strip()
     material.slug = _unique_slug(db, form.name, ignore_id=material.id)
     material.category_id = _category_id(db, form.category_slug)
-    material.summary = form.summary.strip()
-    material.description = form.description.strip()
     material.price_label = form.price.strip()
     material.selling_price = form.selling_price
     material.cost = form.cost
@@ -256,7 +255,7 @@ def update_material(material_id: int, form: MaterialWrite, db: Session = Depends
     material.warehouse = form.warehouse.strip()
     material.internal_code = form.internal_code.strip()
     material.dimensions = form.dimensions.strip()
-    material.specs = {"Dimensions": material.dimensions} if material.dimensions else {}
+    material.specs = split_dimensions(material.dimensions)
     material.updated_at = datetime.now(timezone.utc)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
