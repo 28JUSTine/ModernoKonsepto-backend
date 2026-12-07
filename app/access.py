@@ -40,6 +40,7 @@ PERMISSIONS = [
     ("quotations.view", "View quotations"),
     ("quotations.create", "Create quotations"),
     ("quotations.update", "Update quotations"),
+    ("partnerships.view", "View partnership applications"),
     ("reports.view", "View reports"),
 ]
 
@@ -53,6 +54,7 @@ SALES_TASKS = [
     "quotations.view",
     "quotations.create",
     "quotations.update",
+    "partnerships.view",
     "materials.view",
 ]
 PURCHASE_TASKS = ["orders.view", "orders.purchase", "materials.view"]
@@ -131,6 +133,17 @@ def ensure_material_view(db: Session) -> None:
     db.commit()
 
 
+def ensure_partnership_view(db: Session) -> None:
+    """Let sales order and super admin open dealer applications when that task is missing."""
+    for slug in ("super_admin", "sales_order"):
+        role = db.scalar(select(AccessRole).where(AccessRole.slug == slug))
+        if not role:
+            continue
+        if "partnerships.view" not in grants_for(db, slug):
+            db.add(AccessGrant(role_id=role.id, permission="partnerships.view"))
+    db.commit()
+
+
 def ensure_quotation_tasks(db: Session) -> None:
     """Give quotation work to the sales order and super admin roles when it is missing."""
     for slug in ("super_admin", "sales_order"):
@@ -161,6 +174,8 @@ def permission_for(path: str, method: str) -> str | None:
         if method == "PUT":
             return "quotations.update"
         return None
+    if rest == "/partnerships" or rest.startswith("/partnerships/"):
+        return "partnerships.view" if method == "GET" else None
     if rest in {"/sellers", "/report-filters"} or rest.startswith("/reports"):
         return "reports.view" if method == "GET" else None
     if rest in {"/purchase-filters", "/purchase-list", "/purchase-order.pdf"}:

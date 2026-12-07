@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import ALLOWED_ORIGINS, MEDIA_DIR
 from .database import SessionLocal
 from .migrate import run_migrations
-from .routers import admin, admin_accounts, admin_orders, admin_purchasing, admin_reports, admin_roles, admin_setup, auth, catalog, shop_orders, submissions
+from .routers import admin, admin_accounts, admin_orders, admin_partnerships, admin_purchasing, admin_reports, admin_roles, admin_setup, auth, catalog, shop_orders, submissions
 from .seed import seed
 
 
@@ -38,6 +38,7 @@ app.include_router(admin.router)
 app.include_router(admin_orders.router)
 app.include_router(admin_purchasing.router)
 app.include_router(admin_reports.router)
+app.include_router(admin_partnerships.router)
 app.include_router(admin_accounts.router)
 app.include_router(admin_roles.router)
 app.include_router(admin_setup.router)

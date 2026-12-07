@@ -20,6 +20,7 @@ from .models import (
 from .ordering import list_orders, order_total
 from .reports import sold_on
 from .serialize import money
+from .storage import load_submissions
 
 MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -49,6 +50,7 @@ def build_overview(db: Session, today: date | None = None) -> dict:
         "sales_by_month": facts["sales_by_month"],
         "orders_by_page": facts["orders_by_page"],
         "orders_by_payment": facts["orders_by_payment"],
+        "partnership_count": partnership_count(),
     }
 
 
@@ -116,6 +118,8 @@ def build_role_overview(db: Session, permissions: set[str]) -> dict:
         })
     if "quotations.view" in allowed:
         add_card("quotations", "Quotations", count_kind(db, "quotation"), "/admin/orders/quotations")
+    if "partnerships.view" in allowed:
+        add_card("partnerships", "Partnerships", partnership_count(), "/admin/partnerships")
     if "accounts.view" in allowed:
         add_card("accounts", "Accounts", count_rows(db, User), "/admin/accounts")
     if "materials.view" in allowed:
@@ -189,6 +193,10 @@ def sold_on_now() -> date:
 
 def count_rows(db: Session, model) -> int:
     return db.scalar(select(func.count()).select_from(model)) or 0
+
+
+def partnership_count() -> int:
+    return len(load_submissions("partnerships"))
 
 
 def count_kind(db: Session, kind: str) -> int:
