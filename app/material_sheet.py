@@ -1,4 +1,10 @@
-"""Read and write the Excel sheet used to add or update materials."""
+"""Read and write the Excel sheet used to add or update materials.
+
+One row is one shade. The columns follow the product sheet: where it is used,
+the category, the shade, the warehouse, the price, the features, and the
+accessories. The product photo and the close-up drawing are uploaded on the
+material form.
+"""
 
 import re
 from decimal import Decimal, InvalidOperation
@@ -9,22 +15,49 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import Category, Material
+from .product_images import pack_features
+from .product_sheet import split_dimensions
 
 HEADERS = [
-    "name",
-    "category",
-    "subcategory",
-    "shade",
-    "warehouse",
-    "internal_code",
-    "dimensions",
-    "application",
-    "selling_price",
-    "price",
-    "cost",
-    "stock",
-    "summary",
+    "Application",
+    "Category",
+    "Sub-category",
+    "Name",
+    "Warehouse",
+    "Shade",
+    "Internal code",
+    "Dimensions",
+    "Cost",
+    "Selling price",
+    "Quantity",
+    "Features",
+    "Accessory 1 name",
+    "Accessory 1 size",
+    "Accessory 2 name",
+    "Accessory 2 size",
+    "Accessory 3 name",
+    "Accessory 3 size",
+    "Accessory 4 name",
+    "Accessory 4 size",
 ]
+
+HEADER_NAMES = {
+    "application": "application",
+    "category": "category",
+    "sub category": "subcategory",
+    "subcategory": "subcategory",
+    "name": "name",
+    "warehouse": "warehouse",
+    "shade": "shade",
+    "internal code": "internal_code",
+    "dimensions": "dimensions",
+    "cost": "cost",
+    "selling price": "selling_price",
+    "quantity": "stock",
+    "stock": "stock",
+    "features": "features",
+    "price": "price",
+}
 
 
 def _unique_slug(db: Session, name: str) -> str:
@@ -43,23 +76,47 @@ def template_bytes() -> bytes:
     sheet.title = "Materials"
     sheet.append(HEADERS)
     sheet.append([
-        "Shallow Groove",
+        "indoor",
         "Wall",
         "WPC Fluted Panels",
-        "Ash Tree",
+        "Sample Panel",
         "MBZW",
-        "ZW107AT (ASHTREE) M",
-        "2800 x 159 x 9mm",
-        "indoor",
-        424.35,
-        "PHP 424.35",
-        260,
+        "White",
+        "SAMPLE-000",
+        "2900 x 160 x 24mm",
+        300,
+        573.85,
         "",
-        "Indoor fluted panel",
+        "Top-Tier Craftmanship; Water & Moisture Resistant",
+        "L-Corner",
+        "3000 x 25 x 25 mm",
+        "Buckle",
+        "44 x 33mm",
+        "",
+        "",
+        "",
+        "",
     ])
+    notes = book.create_sheet("Notes")
+    notes.append(["How to fill in Materials"])
+    notes.append(["One row is one shade. Replace the sample row before you upload."])
+    notes.append(["Application is indoor, outdoor, or both."])
+    notes.append(["Dimensions look like 2900 x 160 x 24mm."])
+    notes.append(["Separate features with a semicolon. The page uses an icon when that feature already has one."])
+    notes.append(["Add Accessory 5 name and Accessory 5 size if a shade needs another accessory."])
+    notes.append(["Buyers do not see the warehouse, the internal code, or the cost."])
+    notes.append(["Upload the product photo and the close-up drawing on the material form."])
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+def _canonical(label: str) -> str:
+    text = re.sub(r"[\s_-]+", " ", str(label).strip().casefold())
+    accessory = re.fullmatch(r"accessory (\d+) (name|size)", text)
+    if accessory:
+        return f"accessory_{accessory.group(1)}_{accessory.group(2)}"
+    return HEADER_NAMES.get(text, "")
 
 
 def _header_map(sheet) -> dict[str, int]:
@@ -70,7 +127,9 @@ def _header_map(sheet) -> dict[str, int]:
     for index, cell in enumerate(header):
         if cell is None:
             continue
-        found[str(cell).strip().casefold()] = index
+        name = _canonical(str(cell))
+        if name:
+            found[name] = index
     return found
 
 
@@ -96,6 +155,28 @@ def _decimal(value) -> Decimal | None:
         return None
 
 
+def _features(value) -> list[str]:
+    names = []
+    for part in re.split(r"[;\n]", _text(value)):
+        name = part.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _accessories(row: tuple, columns: dict[str, int]) -> tuple[list[dict], str]:
+    found = []
+    for number in range(1, 9):
+        name = _text(_cell(row, columns, f"accessory_{number}_name"))
+        size = _text(_cell(row, columns, f"accessory_{number}_size"))
+        if not name and not size:
+            continue
+        if not name:
+            return [], f"Accessory {number} needs a name."
+        found.append({"name": name, "size": size})
+    return found, ""
+
+
 def _category(db: Session, label: str) -> Category | None:
     needle = label.casefold()
     rows = db.scalars(select(Category)).all()
@@ -115,9 +196,13 @@ def _existing(db: Session, name: str, internal_code: str) -> Material | None:
     return next((row for row in rows if row.name.casefold() == needle and not row.shade), None)
 
 
+def _shown_price(selling: Decimal) -> str:
+    return f"PHP {selling:,.2f}"
+
+
 def apply_sheet(db: Session, content: bytes) -> dict:
     book = load_workbook(BytesIO(content), data_only=True)
-    sheet = book.active
+    sheet = book["Materials"] if "Materials" in book.sheetnames else book.active
     columns = _header_map(sheet)
     if "name" not in columns or "category" not in columns:
         return {"created": 0, "updated": 0, "errors": [{"row": 1, "message": "The first row needs name and category columns."}]}
@@ -126,6 +211,8 @@ def apply_sheet(db: Session, content: bytes) -> dict:
     updated = 0
     errors = []
     next_order = db.scalar(select(func.max(Material.sort_order))) or 0
+    has_features = "features" in columns
+    has_accessories = any(name.startswith("accessory_") for name in columns)
 
     for row_number, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
         if not row or all(cell is None or str(cell).strip() == "" for cell in row):
@@ -142,8 +229,6 @@ def apply_sheet(db: Session, content: bytes) -> dict:
 
         selling = _decimal(_cell(row, columns, "selling_price"))
         cost = _decimal(_cell(row, columns, "cost"))
-        price = _text(_cell(row, columns, "price"))
-        summary = _text(_cell(row, columns, "summary"))
         subcategory = _text(_cell(row, columns, "subcategory"))
         shade = _text(_cell(row, columns, "shade"))
         warehouse = _text(_cell(row, columns, "warehouse"))
@@ -156,9 +241,14 @@ def apply_sheet(db: Session, content: bytes) -> dict:
         stock = None
         if stock_text:
             if not stock_text.isdigit():
-                errors.append({"row": row_number, "message": "Stock must be a whole number."})
+                errors.append({"row": row_number, "message": "Quantity must be a whole number."})
                 continue
             stock = int(stock_text)
+        feature_names = _features(_cell(row, columns, "features")) if has_features else None
+        accessories, accessory_error = _accessories(row, columns) if has_accessories else ([], "")
+        if accessory_error:
+            errors.append({"row": row_number, "message": accessory_error})
+            continue
 
         material = _existing(db, name, internal_code)
         if material is None:
@@ -167,14 +257,15 @@ def apply_sheet(db: Session, content: bytes) -> dict:
                 continue
             next_order += 1
             material = Material(
-                slug=_unique_slug(db, name),
+                slug=_unique_slug(db, internal_code or name),
                 name=name,
                 category_id=category.id,
-                summary=summary,
+                summary="",
                 description="",
                 features=[],
-                specs={},
-                price_label=price or f"PHP {selling}",
+                accessories=[],
+                specs=split_dimensions(dimensions),
+                price_label=_shown_price(selling),
                 selling_price=selling,
                 cost=cost,
                 stock_quantity=stock,
@@ -191,6 +282,8 @@ def apply_sheet(db: Session, content: bytes) -> dict:
                 application=application or "indoor",
                 listed=True,
             )
+            material.features = _packed(feature_names or [], material, category)
+            material.accessories = accessories
             db.add(material)
             db.flush()
             created += 1
@@ -199,10 +292,7 @@ def apply_sheet(db: Session, content: bytes) -> dict:
         material.category_id = category.id
         if selling is not None and selling >= 0:
             material.selling_price = selling
-        if price:
-            material.price_label = price
-        if summary:
-            material.summary = summary
+            material.price_label = _shown_price(selling)
         if cost is not None and cost >= 0:
             material.cost = cost
         if stock is not None:
@@ -217,9 +307,27 @@ def apply_sheet(db: Session, content: bytes) -> dict:
             material.internal_code = internal_code
         if dimensions:
             material.dimensions = dimensions
+            material.specs = split_dimensions(dimensions)
         if application:
             material.application = application
+        if feature_names is not None and _text(_cell(row, columns, "features")):
+            material.features = _packed(feature_names, material, category)
+        if accessories:
+            material.accessories = accessories
         updated += 1
 
     db.commit()
     return {"created": created, "updated": updated, "errors": errors}
+
+
+def _packed(names: list[str], material: Material, category: Category) -> list[dict]:
+    return pack_features(
+        names,
+        {
+            "application": material.application or "indoor",
+            "category": category.name,
+            "subcategory": material.subcategory or "",
+            "name": material.name,
+        },
+        material.features,
+    )

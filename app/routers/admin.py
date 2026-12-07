@@ -1,15 +1,18 @@
 """Admin-only routes. Every handler depends on require_admin, so a buyer token is rejected."""
 
 import re
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..access import grants_for
+from ..config import MAX_UPLOAD_BYTES, MEDIA_DIR
 from ..database import get_db
 from ..models import (
     AssistanceFee,
@@ -27,10 +30,16 @@ from ..models import (
 from ..overview import build_overview, build_role_overview
 from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
+from ..product_images import pack_features
 from ..product_sheet import split_dimensions
 from ..serialize import admin_material, money
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_role)])
+
+
+class AccessoryWrite(BaseModel):
+    name: str = Field(default="", max_length=80)
+    size: str = Field(default="", max_length=80)
 
 
 class MaterialWrite(BaseModel):
@@ -38,18 +47,21 @@ class MaterialWrite(BaseModel):
     category_slug: str = Field(min_length=1, max_length=80)
     summary: str = Field(default="", max_length=400)
     description: str = Field(default="", max_length=4000)
-    price: str = Field(min_length=1, max_length=160)
+    price: str = Field(default="", max_length=160)
     selling_price: Decimal = Field(ge=0)
     cost: Decimal | None = Field(default=None, ge=0)
     stock_quantity: int | None = Field(default=None, ge=0)
     featured: bool = False
     image: str | None = Field(default=None, max_length=300)
+    profile_url: str | None = Field(default=None, max_length=300)
     application: str = "indoor"
     subcategory: str = Field(default="", max_length=120)
     shade: str = Field(default="", max_length=120)
     warehouse: str = Field(default="", max_length=40)
     internal_code: str = Field(default="", max_length=160)
     dimensions: str = Field(default="", max_length=160)
+    features: list[str] = Field(default_factory=list, max_length=24)
+    accessories: list[AccessoryWrite] = Field(default_factory=list, max_length=8)
 
     @field_validator("application")
     @classmethod
@@ -58,11 +70,26 @@ class MaterialWrite(BaseModel):
             raise ValueError("Choose indoor, outdoor, or both.")
         return value
 
-    def cleaned_image(self) -> str | None:
-        if not self.image:
-            return None
-        image = self.image.strip()
-        return image or None
+    @field_validator("features")
+    @classmethod
+    def feature_names(cls, values: list[str]) -> list[str]:
+        names = []
+        for value in values:
+            name = value.strip()
+            if not name or name in names:
+                continue
+            if len(name) > 120:
+                raise ValueError("Keep each feature under 120 characters.")
+            names.append(name)
+        return names
+
+    @field_validator("accessories")
+    @classmethod
+    def accessory_names(cls, rows: list[AccessoryWrite]) -> list[AccessoryWrite]:
+        for row in rows:
+            if row.size.strip() and not row.name.strip():
+                raise ValueError("Enter a name for each accessory.")
+        return rows
 
 
 class DeliveryFeeWrite(BaseModel):
@@ -113,11 +140,49 @@ def _unique_slug(db: Session, name: str, ignore_id: int | None = None) -> str:
         number += 1
 
 
-def _category_id(db: Session, slug: str) -> int:
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _category(db: Session, slug: str) -> Category:
     category = db.scalar(select(Category).where(Category.slug == slug))
     if not category:
         raise HTTPException(status_code=422, detail="Choose one of the existing categories.")
-    return category.id
+    return category
+
+
+def _stored_media(value: str | None, previous: str | None, blank: str | None) -> str | None:
+    """Keep an uploaded picture. A typed path from outside the media folder is refused."""
+    text = (value or "").strip()
+    if not text:
+        return blank
+    if text == (previous or ""):
+        return previous if previous else blank
+    if text.startswith("/media/") and ".." not in text:
+        return text
+    raise HTTPException(status_code=422, detail="Upload an image file.")
+
+
+def _apply_page_details(material: Material, form: MaterialWrite, category: Category) -> None:
+    material.features = pack_features(
+        form.features,
+        {
+            "application": form.application,
+            "category": category.name,
+            "subcategory": form.subcategory.strip(),
+            "name": form.name.strip(),
+        },
+        material.features,
+    )
+    material.accessories = [
+        {"name": row.name.strip(), "size": row.size.strip()}
+        for row in form.accessories
+        if row.name.strip()
+    ]
+    material.dimensions = form.dimensions.strip()
+    material.specs = split_dimensions(material.dimensions)
+    material.profile_url = _stored_media(form.profile_url, material.profile_url, "") or ""
+    material.image = _stored_media(form.image, material.image, None)
+    material.price_label = f"PHP {form.selling_price:,.2f}"
 
 
 def _materials(db: Session):
@@ -201,25 +266,47 @@ def get_material(material_id: int, db: Session = Depends(get_db)):
     return admin_material(material)
 
 
+@router.post("/materials/images")
+async def upload_material_image(file: UploadFile = File(...), kind: str = Form("photo")):
+    """Store a product photo or a close-up drawing and return the path the form saves."""
+    if kind not in {"photo", "profile"}:
+        raise HTTPException(status_code=422, detail="Choose a product photo or a close-up drawing.")
+    original = Path(file.filename or "image").name
+    extension = Path(original).suffix.lower()
+    if extension not in IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=422, detail="Upload a JPG, PNG, or WebP image.")
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Keep the image under 10 MB.")
+    folder = "products" if kind == "photo" else "profiles"
+    destination = MEDIA_DIR / folder / f"{uuid.uuid4().hex}{extension}"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+    return {"url": f"/media/{folder}/{destination.name}"}
+
+
 @router.post("/materials", status_code=201)
 def create_material(form: MaterialWrite, db: Session = Depends(get_db)):
     next_order = db.scalar(select(func.max(Material.sort_order))) or 0
+    category = _category(db, form.category_slug)
     material = Material(
-        slug=_unique_slug(db, form.name),
+        slug=_unique_slug(db, form.internal_code.strip() or form.name),
         name=form.name.strip(),
-        category_id=_category_id(db, form.category_slug),
-        summary=form.summary.strip(),
-        description=form.description.strip(),
+        category_id=category.id,
+        summary="",
+        description="",
         features=[],
+        accessories=[],
         specs={},
-        price_label=form.price.strip(),
+        price_label=f"PHP {form.selling_price:,.2f}",
         selling_price=form.selling_price,
         cost=form.cost,
         stock_quantity=form.stock_quantity,
         colors=[],
         tags=[],
         featured=form.featured,
-        image=form.cleaned_image(),
+        image=None,
+        profile_url="",
         sort_order=next_order + 1,
         application=form.application,
         subcategory=form.subcategory.strip(),
@@ -229,6 +316,7 @@ def create_material(form: MaterialWrite, db: Session = Depends(get_db)):
         dimensions=form.dimensions.strip(),
         listed=True,
     )
+    _apply_page_details(material, form, category)
     db.add(material)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
@@ -240,22 +328,20 @@ def update_material(material_id: int, form: MaterialWrite, db: Session = Depends
     material = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material_id))
     if not material:
         raise HTTPException(status_code=404, detail="Material not found.")
+    category = _category(db, form.category_slug)
     material.name = form.name.strip()
     material.slug = _unique_slug(db, form.name, ignore_id=material.id)
-    material.category_id = _category_id(db, form.category_slug)
-    material.price_label = form.price.strip()
+    material.category_id = category.id
     material.selling_price = form.selling_price
     material.cost = form.cost
     material.stock_quantity = form.stock_quantity
     material.featured = form.featured
-    material.image = form.cleaned_image()
     material.application = form.application
     material.subcategory = form.subcategory.strip()
     material.shade = form.shade.strip()
     material.warehouse = form.warehouse.strip()
     material.internal_code = form.internal_code.strip()
-    material.dimensions = form.dimensions.strip()
-    material.specs = split_dimensions(material.dimensions)
+    _apply_page_details(material, form, category)
     material.updated_at = datetime.now(timezone.utc)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
