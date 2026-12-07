@@ -14,6 +14,16 @@ def load_data(name: str):
         return json.load(f)
 
 
+def load_submissions(kind: str) -> list[dict]:
+    path = SUBMISSIONS_DIR / f"{kind}.json"
+    if not path.exists():
+        return []
+    records = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(records, list):
+        return []
+    return list(reversed(records))
+
+
 def save_submission(kind: str, payload: dict) -> dict:
     record = {
         "id": uuid.uuid4().hex,

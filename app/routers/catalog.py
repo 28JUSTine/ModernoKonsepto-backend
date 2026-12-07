@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode
-from ..places import nearest_pages
+from ..places import suggest_branches
 from ..security import get_current_user, require_user
 from ..serialize import money, public_catalog, public_category
 from ..storage import load_data
@@ -80,23 +80,27 @@ def _products(db: Session, include_prices: bool) -> list[dict]:
     return public_catalog(_materials(db), include_prices)
 
 
-@router.post("/quotation-pages")
-def quotation_pages(form: LocationQuery, db: Session = Depends(get_db)):
-    pages = nearest_pages(db, form.location.strip())
-    if not pages:
-        raise HTTPException(
-            status_code=404,
-            detail="No page is close to that location. Try a city such as Bacoor, San Juan, or San Mateo.",
-        )
+@router.get("/branches")
+def list_branches(db: Session = Depends(get_db)):
+    """Branch name, city, and Messenger link for the public contact lists."""
+    rows = db.scalars(select(PageName).order_by(PageName.sort_order, PageName.id)).all()
     return [
         {
-            "id": page.id,
-            "name": page.name,
-            "city": page.city or "",
-            "messenger_url": page.messenger_url or "",
+            "id": row.id,
+            "name": row.name,
+            "city": row.city or "",
+            "messenger_url": row.messenger_url or "",
         }
-        for page in pages
+        for row in rows
     ]
+
+
+@router.post("/quotation-pages")
+def quotation_pages(form: LocationQuery, db: Session = Depends(get_db)):
+    result = suggest_branches(db, form.location.strip())
+    if not result["pages"]:
+        raise HTTPException(status_code=404, detail="No branch has been added yet.")
+    return result
 
 
 @router.get("/products")
