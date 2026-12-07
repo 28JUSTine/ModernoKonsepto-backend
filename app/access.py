@@ -188,6 +188,8 @@ def permission_for(path: str, method: str) -> str | None:
             return "materials.create" if method in {"GET", "POST"} else None
         if method == "GET":
             return "materials.view"
+        if rest == "/materials/images" and method == "POST":
+            return "materials.update"
         if method == "POST":
             return "materials.create"
         if method == "PUT":

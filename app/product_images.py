@@ -27,6 +27,33 @@ FOLDER_ALIASES = {
 }
 
 
+def pack_features(names: list[str], item: dict, previous: list | None = None) -> list[dict]:
+    """Keep each feature name, and the icon when this product already has one."""
+    index = _saved_index()
+    looked_up = _icons_for(index["icons"], {**item, "features": names}) if index else {}
+    earlier = {}
+    for feature in previous or []:
+        if isinstance(feature, dict):
+            earlier[match_key(feature.get("name", ""))] = feature.get("icon") or ""
+    packed = []
+    seen = set()
+    for name in names:
+        cleaned = name.strip()
+        key = match_key(cleaned)
+        if not cleaned or key in seen:
+            continue
+        seen.add(key)
+        packed.append({"name": cleaned, "icon": looked_up.get(key) or earlier.get(key) or ""})
+    return packed
+
+
+def _saved_index() -> dict | None:
+    """Read the copied icon list. Saving one material does not copy the folders again."""
+    if INDEX_PATH.exists():
+        return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+    return load_index()
+
+
 def attach_local_images(items: list[dict]) -> None:
     """Point each product at its copied icon and close-up, when one exists."""
     index = load_index()

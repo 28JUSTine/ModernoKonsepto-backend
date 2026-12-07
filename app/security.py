@@ -114,8 +114,12 @@ def require_role(
     needed = permission_for(request.url.path, request.method)
     if needed and needed in grants:
         return user
-    # The order form is shared by orders and quotations.
     path = request.url.path
+    # A new material and an edited material both upload their photos here.
+    if request.method == "POST" and path.rstrip("/").endswith("/materials/images"):
+        if grants & {"materials.create", "materials.update"}:
+            return user
+    # The order form is shared by orders and quotations.
     if request.method == "GET" and path.rstrip("/").endswith("/order-form"):
         if grants & {"orders.view", "quotations.view"}:
             return user
