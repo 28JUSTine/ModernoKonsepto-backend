@@ -445,6 +445,11 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) ->
         ("Total Paid amount", pesos(bill["total_paid"])),
         ("Amount to return", pesos(bill["amount_to_return"])),
     ]
+    for refund in bill["refunds"]:
+        lines.append(("Amount returned", pesos(refund["amount"])))
+    left = Decimal("0.00") if bill["return_balance"] is None else Decimal(str(bill["return_balance"]))
+    lines.append(("Balance left to return", pesos(left)))
+    lines.append(("Total amount returned", pesos(bill["amount_returned"])))
     if bill["balance_to_pay"]:
         lines.append(("Balance To Pay:", pesos(bill["balance_to_pay"])))
     lines.append(("Return status", payment_label(bill["return_status"])))
@@ -454,9 +459,6 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) ->
     origin = block_start(pdf, 1)
     for label, amount in lines:
         write_amount_pair(pdf, origin, y, label, amount, line)
-        y += line
-    for refund in bill["refunds"]:
-        write_amount_pair(pdf, origin, y, "Amount returned", pesos(refund["amount"]), line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
 
