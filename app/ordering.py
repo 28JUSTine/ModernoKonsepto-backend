@@ -269,10 +269,6 @@ def add_updated_payment(db: Session, order: SalesOrder, items: list[dict] | None
     update = OrderPayment(amount=paid, created_at=datetime.now(timezone.utc))
     order.payments.append(update)
     db.add(update)
-    if order.balance is not None and Decimal(order.balance) > 0:
-        remaining = (Decimal(order.balance) - paid).quantize(Decimal("0.01"))
-        order.balance = None if remaining <= 0 else remaining
-        order.payment_status = payment_status_for(order.balance, order_total(order))
 
 
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:

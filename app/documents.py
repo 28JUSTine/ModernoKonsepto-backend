@@ -328,33 +328,39 @@ def _same_money(left, right) -> bool:
     return Decimal(str(left or 0)).quantize(Decimal("0.01")) == Decimal(str(right or 0)).quantize(Decimal("0.01"))
 
 
-def changed_snapshot_lines(order: SalesOrder, latest: list[dict] | None) -> list[dict]:
+def changed_snapshot_lines(order: SalesOrder, latest: list[dict] | None, baseline: list[dict] | None = None) -> list[dict]:
     """Lines a return changed: a new material, a new quantity, or a material that was taken off."""
     latest = latest or []
-    saved = {item.material_id: item for item in order.items}
+    if baseline is None:
+        saved = {
+            item.material_id: {
+                "material_id": item.material_id,
+                "name": material_label(item.material),
+                "quantity": item.quantity,
+                "unit_price": float(item.unit_price),
+                "warehouse": item.material.warehouse or "",
+                "internal_code": item.material.internal_code or "",
+            }
+            for item in order.items
+        }
+    else:
+        saved = {item.get("material_id"): item for item in baseline}
     rows = []
     seen = set()
     for item in latest:
         material_id = item.get("material_id")
         seen.add(material_id)
         earlier = saved.get(material_id)
-        if earlier is None or earlier.quantity != item.get("quantity") or not _same_money(earlier.unit_price, item.get("unit_price")):
+        if earlier is None or earlier.get("quantity") != item.get("quantity") or not _same_money(earlier.get("unit_price"), item.get("unit_price")):
             rows.append(item)
     for material_id, earlier in saved.items():
         if material_id in seen:
             continue
-        rows.append({
-            "material_id": material_id,
-            "name": material_label(earlier.material),
-            "quantity": 0,
-            "unit_price": float(earlier.unit_price),
-            "warehouse": earlier.material.warehouse or "",
-            "internal_code": earlier.material.internal_code or "",
-        })
+        rows.append({**earlier, "quantity": 0})
     return rows
 
 
-def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | None, heading: str, compared_with: list[dict] | None = None) -> None:
+def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | None, heading: str, compared_with: list[dict] | None = None, baseline: list[dict] | None = None) -> None:
     """One staff table: the first quantity, the latest quantity, and a higher or lower price."""
     pdf.set_font("Helvetica", "B", 11)
     pdf.cell(0, 8, heading, new_x="LMARGIN", new_y="NEXT")
@@ -364,15 +370,18 @@ def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | N
         pdf.multi_cell(0, 5, "None saved.", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
         return
-    original = {
-        item.material_id: {
-            "material_id": item.material_id,
-            "name": material_label(item.material),
-            "quantity": item.quantity,
-            "unit_price": float(item.unit_price),
+    if baseline is None:
+        original = {
+            item.material_id: {
+                "material_id": item.material_id,
+                "name": material_label(item.material),
+                "quantity": item.quantity,
+                "unit_price": float(item.unit_price),
+            }
+            for item in order.items
         }
-        for item in order.items
-    }
+    else:
+        original = {item.get("material_id"): item for item in baseline}
     source = compared_with if compared_with is not None else items
     usable = content_width(pdf)
     rows = []
@@ -509,24 +518,34 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
-    pdf.set_font("Helvetica", "B", 11)
-    pdf.cell(0, 8, "Materials", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(1)
-    write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
-    pdf.ln(2)
-    write_price_columns(pdf, order, current_payment_lines(order))
-    write_payment_updates(pdf, order)
-    pdf.ln(3)
-    write_revision_materials(pdf, order, update_items, "Updated materials")
     if update_items:
+        write_revision_materials(pdf, order, update_items, "Updated materials")
         write_revised_bill(pdf, order, update_items)
-    write_revision_materials(
-        pdf,
-        order,
-        changed_snapshot_lines(order, return_items),
-        "Return / exchange",
-        compared_with=return_items or [],
-    )
+        pdf.ln(3)
+        write_revision_materials(
+            pdf,
+            order,
+            changed_snapshot_lines(order, return_items, update_items),
+            "Return / exchange",
+            compared_with=return_items or [],
+            baseline=update_items,
+        )
+    else:
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Materials", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+        write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
+        pdf.ln(2)
+        write_price_columns(pdf, order, current_payment_lines(order))
+        write_payment_updates(pdf, order)
+        pdf.ln(3)
+        write_revision_materials(
+            pdf,
+            order,
+            changed_snapshot_lines(order, return_items),
+            "Return / exchange",
+            compared_with=return_items or [],
+        )
     write_return_bill(pdf, order, return_items)
     return finish(pdf)
 

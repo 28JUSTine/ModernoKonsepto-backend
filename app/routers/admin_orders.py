@@ -402,6 +402,8 @@ def edit_sales_order(
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
     require_open(order)
+    if latest_revision(db, order, "update"):
+        raise HTTPException(status_code=409, detail="This order has an update, so the original order can no longer be changed.")
     before = snapshot_from_order(order)
     updated = edit_saved(order, form, db, seller)
     after = snapshot_from_order(updated)
