@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from fpdf import FPDF
 
-from .letterhead import LetterheadPDF, clean_notes, pdf_text
+from .letterhead import LetterheadPDF, clean_notes, finish, pdf_text
 from .models import SalesOrder
 from .ordering import goods_total, material_label, order_total, payment_status_for, starting_balance
 from .reports import payment_label
@@ -283,32 +283,34 @@ def write_payment_updates(pdf: FPDF, order: SalesOrder) -> None:
     pdf.set_xy(pdf.l_margin, y)
 
 
-def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False, title: str = "Sales Order", show_status: bool = True) -> bytes:
+def sales_order_pdf(order: SalesOrder, include_admin_notes: bool = False, title: str = "Sales Order", show_status: bool = True, terms: list[str] | None = None) -> bytes:
     """Item prices stay in the table. Under it: the net total, the paid amount, and the balance."""
     pdf = LetterheadPDF(
         title,
         printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
         labeled_notes=True,
+        term_lines=terms,
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_net_total(pdf, order, show_status=show_status)
-    return bytes(pdf.output())
+    return finish(pdf)
 
 
-def quotation_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+def quotation_pdf(order: SalesOrder, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
     """A quotation uses the sales order layout and leaves out the payment status."""
-    return sales_order_pdf(order, include_admin_notes=include_admin_notes, title="Quotation", show_status=False)
+    return sales_order_pdf(order, include_admin_notes=include_admin_notes, title="Quotation", show_status=False, terms=terms)
 
 
-def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
     pdf = LetterheadPDF(
         "Delivery Receipt",
         printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
         labeled_notes=True,
+        term_lines=terms,
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(2)
@@ -317,16 +319,17 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -
     pdf.ln(3)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_price_columns(pdf, order)
-    return bytes(pdf.output())
+    return finish(pdf)
 
 
-def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) -> bytes:
+def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
     """The same receipt, with later payments, the balance left, and the current status."""
     pdf = LetterheadPDF(
         "Updated Receipt",
         printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
         labeled_notes=True,
+        term_lines=terms,
     )
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(2)
@@ -336,15 +339,16 @@ def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False) ->
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
     write_price_columns(pdf, order, current_payment_lines(order))
     write_payment_updates(pdf, order)
-    return bytes(pdf.output())
+    return finish(pdf)
 
 
-def combined_purchase_pdf(collection: dict, notes: str = "") -> bytes:
+def combined_purchase_pdf(collection: dict, notes: str = "", terms: list[str] | None = None) -> bytes:
     """One supplier list. Quantities for the same code are already combined."""
     pdf = LetterheadPDF(
         "Purchase Order",
         notes,
         page_name=collection.get("page_name"),
+        term_lines=terms,
     )
     pdf.set_font("Helvetica", size=10)
     pdf.multi_cell(0, 5, pdf_text(collection["summary"]), new_x="LMARGIN", new_y="NEXT")
@@ -364,14 +368,21 @@ def combined_purchase_pdf(collection: dict, notes: str = "") -> bytes:
         pdf.set_font("Helvetica", "B", 11)
         pdf.cell(0, 8, pdf_text(f"Warehouse {group['warehouse']}"), new_x="LMARGIN", new_y="NEXT")
         rows = [
-            [line["material"], line["internal_code"], str(line["quantity"])]
+            [
+                line["material"],
+                line["internal_code"],
+                ", ".join(line.get("orders") or []) or "-",
+                str(line["quantity"]),
+                pesos(line["cost"]) if line.get("cost") is not None else "-",
+                pesos(line["line_total"]) if line.get("line_total") is not None else "-",
+            ]
             for line in group["lines"]
         ]
         write_wrapped_table(
             pdf,
-            ["Material", "Internal code", "Qty"],
+            ["Material", "Internal code", "DR No.", "Qty", "Cost", "Total"],
             rows,
-            [usable * 0.46, usable * 0.38, usable * 0.16],
+            [usable * 0.28, usable * 0.22, usable * 0.18, usable * 0.08, usable * 0.12, usable * 0.12],
         )
         pdf.ln(4)
     if collection["extras"]:
@@ -379,15 +390,89 @@ def combined_purchase_pdf(collection: dict, notes: str = "") -> bytes:
         pdf.cell(0, 8, "Additional items", new_x="LMARGIN", new_y="NEXT")
         extra_rows = [[line["name"], str(line["quantity"])] for line in collection["extras"]]
         write_wrapped_table(pdf, ["Item", "Qty"], extra_rows, [usable * 0.84, usable * 0.16])
-    return bytes(pdf.output())
+    if collection.get("grand_total") is not None:
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(0, 8, pdf_text(f"Total: {pesos(collection['grand_total'])}"), new_x="LMARGIN", new_y="NEXT")
+    return finish(pdf)
 
 
-def purchase_order_pdf(order: SalesOrder) -> bytes:
+def updated_order_pdf(order: SalesOrder, working: dict, terms: list[str] | None = None) -> bytes:
+    """The latest update or return. The first saved order is not reprinted here."""
+    pdf = LetterheadPDF(
+        "Updated Order",
+        working.get("note") or "",
+        page_name=page_on_order(order),
+        term_lines=terms,
+    )
+    write_info_rows(pdf, [("DR No.", order.order_number, "Page", page_label(order))])
+    pdf.ln(2)
+    pdf.set_font("Helvetica", size=10)
+    place = ", ".join(part for part in [working.get("address"), working.get("city"), working.get("municipality")] if part)
+    pdf.multi_cell(0, 5, pdf_text(f"Delivery: {working.get('delivery_mode_name') or '-'}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(0, 5, pdf_text(f"Location: {place or '-'}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(0, 5, pdf_text(f"Payment method: {working.get('payment_mode_name') or '-'}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+    usable = content_width(pdf)
+    rows = []
+    for item in working.get("items") or []:
+        amount = Decimal(str(item["quantity"])) * Decimal(str(item["unit_price"]))
+        rows.append([
+            item.get("name") or "-",
+            item.get("warehouse") or "-",
+            item.get("internal_code") or "-",
+            str(item.get("quantity")),
+            pesos(item.get("unit_price")),
+            pesos(amount),
+        ])
+    write_wrapped_table(
+        pdf,
+        ["Material", "Warehouse", "Internal code", "Qty", "Unit price", "Amount"],
+        rows,
+        [usable * 0.24, usable * 0.12, usable * 0.28, usable * 0.08, usable * 0.14, usable * 0.14],
+    )
+    return finish(pdf)
+
+
+def history_order_pdf(order: SalesOrder, events: list[dict], terms: list[str] | None = None) -> bytes:
+    """The saved order, then every change with the time and the person."""
+    pdf = LetterheadPDF(
+        "History Order",
+        printed_notes(order, include_admin=True),
+        page_name=page_on_order(order),
+        labeled_notes=True,
+        term_lines=terms,
+    )
+    write_info_rows(pdf, [("DR No.", order.order_number, "Page", page_label(order))])
+    pdf.ln(2)
+    pdf.set_font("Helvetica", size=10)
+    pdf.multi_cell(0, 5, pdf_text(f"Customer: {order.customer_name or '-'}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(0, 5, "Original materials", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    write_material_table(pdf, order, include_prices=True, include_staff=True)
+    pdf.ln(4)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, "Changes", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=9)
+    if not events:
+        pdf.multi_cell(0, 5, "No changes have been saved yet.", new_x="LMARGIN", new_y="NEXT")
+    for event in events:
+        when = event.get("created_at") or ""
+        who = event.get("actor_name") or "Staff"
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.multi_cell(0, 5, pdf_text(f"{when} · {who}"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=9)
+        pdf.multi_cell(0, 5, pdf_text(event.get("summary") or "-"), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+    return finish(pdf)
+
+
+def purchase_order_pdf(order: SalesOrder, terms: list[str] | None = None) -> bytes:
     pdf = LetterheadPDF(
         "Purchase Order",
         printed_notes(order, include_admin=True),
         page_name=page_on_order(order),
         labeled_notes=True,
+        term_lines=terms,
     )
     write_info_rows(pdf, [("DR No.", order.order_number, "Page", page_label(order))])
     pdf.ln(2)
@@ -401,7 +486,7 @@ def purchase_order_pdf(order: SalesOrder) -> bytes:
     )
     pdf.ln(3)
     write_purchase_table(pdf, order)
-    return bytes(pdf.output())
+    return finish(pdf)
 
 
 def write_wrapped_table(pdf: FPDF, headers: list[str], rows: list[list[str]], widths: list[float]) -> None:
@@ -479,5 +564,29 @@ def write_material_table(pdf: FPDF, order: SalesOrder, include_prices: bool, inc
 
 
 def write_purchase_table(pdf: FPDF, order: SalesOrder) -> None:
-    """Supplier copy: the shade, the internal code, and the warehouse. No prices."""
-    write_material_table(pdf, order, include_prices=False, include_staff=True)
+    """Supplier copy: warehouse, internal code, DR number, cost, and line total."""
+    usable = content_width(pdf)
+    rows = []
+    grand = Decimal("0.00")
+    for item in order.items:
+        unit = item.material.cost
+        line_total = None if unit is None else (Decimal(unit) * item.quantity).quantize(Decimal("0.01"))
+        if line_total is not None:
+            grand += line_total
+        rows.append([
+            material_label(item.material),
+            item.material.internal_code or "-",
+            order.order_number,
+            str(item.quantity),
+            pesos(unit) if unit is not None else "-",
+            pesos(line_total) if line_total is not None else "-",
+        ])
+    write_wrapped_table(
+        pdf,
+        ["Material", "Internal code", "DR No.", "Qty", "Cost", "Total"],
+        rows,
+        [usable * 0.28, usable * 0.22, usable * 0.18, usable * 0.08, usable * 0.12, usable * 0.12],
+    )
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 8, pdf_text(f"Total: {pesos(grand)}"), new_x="LMARGIN", new_y="NEXT")

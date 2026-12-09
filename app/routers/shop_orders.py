@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..documents import delivery_receipt_pdf, sales_order_pdf
+from ..terms import term_lines
 from ..models import User
 from ..ordering import list_order_page, load_order, order_payload
 from ..paging import page_result
@@ -87,11 +88,11 @@ def get_my_order(order_id: int, db: Session = Depends(get_db), user: User = Depe
 def my_delivery_receipt(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     order = own_order(db, user, order_id)
     filename = f"{order.order_number}-delivery-receipt.pdf"
-    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=False))
+    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=False, terms=term_lines(db)))
 
 
 @router.get("/{order_id}/sales-order.pdf")
 def my_sales_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     order = own_order(db, user, order_id)
     filename = f"{order.order_number}-sales-order.pdf"
-    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=False))
+    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=False, terms=term_lines(db)))

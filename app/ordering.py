@@ -386,6 +386,8 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         "id": order.id,
         "order_number": order.order_number,
         "status": order.status,
+        "fulfillment_status": order.fulfillment_status or "ongoing",
+        "closed": bool(order.closed),
         "created_at": order.created_at.isoformat(),
         "buyer": None
         if order.buyer is None
@@ -522,6 +524,8 @@ def create_order(
         notes=notes.strip(),
         admin_notes=admin_notes.strip(),
         status="new",
+        fulfillment_status="ongoing",
+        closed=False,
     )
     db.add(order)
     db.flush()

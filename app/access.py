@@ -41,6 +41,7 @@ PERMISSIONS = [
     ("quotations.create", "Create quotations"),
     ("quotations.update", "Update quotations"),
     ("partnerships.view", "View partnership applications"),
+    ("portfolio.update", "Edit portfolio projects"),
     ("reports.view", "View reports"),
 ]
 
@@ -133,6 +134,14 @@ def ensure_material_view(db: Session) -> None:
     db.commit()
 
 
+def ensure_portfolio_update(db: Session) -> None:
+    """Let the super admin edit portfolio projects when that task is missing."""
+    role = db.scalar(select(AccessRole).where(AccessRole.slug == "super_admin"))
+    if role and "portfolio.update" not in grants_for(db, "super_admin"):
+        db.add(AccessGrant(role_id=role.id, permission="portfolio.update"))
+        db.commit()
+
+
 def ensure_partnership_view(db: Session) -> None:
     """Let sales order and super admin open dealer applications when that task is missing."""
     for slug in ("super_admin", "sales_order"):
@@ -181,6 +190,12 @@ def permission_for(path: str, method: str) -> str | None:
     if rest in {"/purchase-filters", "/purchase-list", "/purchase-order.pdf"}:
         return "orders.purchase" if method == "GET" else None
     if rest.startswith("/orders"):
+        if rest.endswith("/revision") and method == "POST":
+            return "orders.update"
+        if rest.endswith("/fulfillment") and method == "PATCH":
+            return "orders.update"
+        if rest.endswith("/updated-order.pdf") or rest.endswith("/history-order.pdf"):
+            return "orders.update" if method == "GET" else None
         if rest.endswith("/balance") and method == "PATCH":
             return "orders.balance"
         if rest.endswith("/payment-update") and method == "POST":
@@ -228,12 +243,14 @@ def permission_for(path: str, method: str) -> str | None:
         if method in {"POST", "PUT", "DELETE"}:
             return "payments.update"
         return None
-    if rest.startswith(("/page-names", "/delivery-modes")):
+    if rest.startswith(("/page-names", "/delivery-modes", "/stores", "/document-terms")):
         if method == "GET":
             return "pages.view"
         if method in {"POST", "PUT", "DELETE"}:
             return "pages.update"
         return None
+    if rest.startswith("/portfolio"):
+        return "portfolio.update" if method in {"GET", "POST", "PUT", "DELETE"} else None
     return None
 
 

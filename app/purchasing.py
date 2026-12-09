@@ -6,6 +6,7 @@ the material code.
 """
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from .models import Material, PageName
 from .ordering import list_orders, material_label
+from .serialize import money
 from .reports import checked_filters, matches
 
 
@@ -73,16 +75,26 @@ def collect_purchase(db: Session, report_filters, choice: PurchaseChoice) -> dic
                     "internal_code": code or "-",
                     "quantity": 0,
                     "orders": [],
+                    "cost": None,
+                    "line_total": None,
                 }
                 grouped[key] = found
             found["quantity"] += item.quantity
+            if item.material.cost is not None:
+                unit = Decimal(item.material.cost)
+                line_total = (unit * found["quantity"]).quantize(Decimal("0.01"))
+                found["cost"] = money(unit)
+                found["line_total"] = money(line_total)
             if order.order_number not in found["orders"]:
                 found["orders"].append(order.order_number)
         if used and order.order_number not in order_numbers:
             order_numbers.append(order.order_number)
 
+    grand = Decimal("0.00")
     by_warehouse: dict[str, list] = {}
     for line in grouped.values():
+        if line["line_total"] is not None:
+            grand += Decimal(str(line["line_total"]))
         by_warehouse.setdefault(line["warehouse"], []).append(line)
     warehouses = []
     for name in sorted(by_warehouse):
@@ -95,6 +107,7 @@ def collect_purchase(db: Session, report_filters, choice: PurchaseChoice) -> dic
         "warehouses": warehouses,
         "extras": choice.extras,
         "order_numbers": order_numbers,
+        "grand_total": money(grand),
     }
 
 

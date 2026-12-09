@@ -69,6 +69,8 @@ class LetterheadPDF(FPDF):
         orientation: str = "P",
         page_name: str | None = None,
         labeled_notes: bool = False,
+        show_terms: bool = True,
+        term_lines: list[str] | None = None,
     ):
         super().__init__(orientation=orientation)
         self.document_title = title
@@ -76,8 +78,12 @@ class LetterheadPDF(FPDF):
         self.labeled_notes = labeled_notes
         self.print_notes = notes if labeled_notes else clean_notes(notes)
         self.logo_path = brand_logo(page_name)
+        self.show_terms = show_terms
+        self.term_lines = term_lines if term_lines is not None else list(TERMS)
         self.set_compression(False)
-        self.set_auto_page_break(auto=True, margin=62)
+        margin = 46 if show_terms and self.term_lines else 24
+        self._bottom_margin = margin
+        self.set_auto_page_break(auto=True, margin=margin)
         self.add_page()
 
     def header(self):
@@ -107,17 +113,37 @@ class LetterheadPDF(FPDF):
         self.set_y(36)
 
     def footer(self):
+        if not self.show_terms and not self.print_notes:
+            return
         self.set_auto_page_break(False)
-        self.set_y(-58)
+        self.set_y(-42)
+        width = self.w - self.l_margin - self.r_margin
+        if self.show_terms and self.term_lines:
+            self.set_font("Helvetica", "B", 8)
+            self.cell(width, 4, "Terms & Conditions", new_x="LMARGIN", new_y="NEXT")
+            self.set_font("Helvetica", size=7)
+            for term in self.term_lines:
+                self.set_x(self.l_margin)
+                self.multi_cell(width, 3.2, pdf_text(f"- {term}"), new_x="LMARGIN", new_y="NEXT")
+        if self.print_notes:
+            self.ln(1)
+            self.set_font("Helvetica", "B", 8)
+            printed = self.print_notes if self.labeled_notes else f"Notes: {self.print_notes}"
+            self.multi_cell(width, 3.6, pdf_text(printed), new_x="LMARGIN", new_y="NEXT")
+        self.set_auto_page_break(True, margin=self._bottom_margin)
+
+    def sign_off(self):
+        """Prepared by, checked by, and received by. Drawn once, on the last page."""
+        self.set_auto_page_break(False)
+        if self.get_y() + 18 > self.h - 12:
+            self.add_page()
         width = self.w - self.l_margin - self.r_margin
         column = width / 3
-        line_y = self.get_y() + 4
-
+        line_y = self.get_y() + 8
         self.set_draw_color(40)
         self.set_font("Helvetica", size=7)
         self.set_xy(self.l_margin + (2 * column), line_y - 4)
         self.cell(column - 8, 3.5, "Print name and signature")
-
         labels = ["Prepared By", "Checked By", "Received By"]
         self.set_font("Helvetica", size=8)
         for index, label in enumerate(labels):
@@ -125,18 +151,9 @@ class LetterheadPDF(FPDF):
             self.line(x, line_y, x + column - 8, line_y)
             self.set_xy(x, line_y + 1)
             self.cell(column - 8, 4, label)
+        self.set_auto_page_break(True, margin=self._bottom_margin)
 
-        self.set_xy(self.l_margin, line_y + 7)
-        self.set_font("Helvetica", "B", 8)
-        self.cell(width, 4, "Terms & Conditions", new_x="LMARGIN", new_y="NEXT")
-        self.set_font("Helvetica", size=7)
-        for term in TERMS:
-            self.multi_cell(width, 3.2, pdf_text(f"- {term}"), new_x="LMARGIN", new_y="NEXT")
 
-        if self.print_notes:
-            self.ln(1)
-            self.set_font("Helvetica", "B", 8)
-            printed = self.print_notes if self.labeled_notes else f"Notes: {self.print_notes}"
-            self.multi_cell(width, 3.6, pdf_text(printed), new_x="LMARGIN", new_y="NEXT")
-
-        self.set_auto_page_break(True, margin=62)
+def finish(pdf: LetterheadPDF) -> bytes:
+    pdf.sign_off()
+    return bytes(pdf.output())
