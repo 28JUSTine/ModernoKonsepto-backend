@@ -44,6 +44,7 @@ from ..ordering import (
     buyer_for_account,
     order_payload,
     add_payment_update,
+    add_return_payment,
     add_updated_payment,
     apply_paid_amount,
     require_delivery_mode,
@@ -307,6 +308,27 @@ def record_updated_payment(
     return order_detail(db, saved_order(db, order.id))
 
 
+@router.post("/orders/{order_id}/return-payment")
+def record_return_payment(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Pay the balance left on the return. The first paid amount stays as it was saved."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "return")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save a return before paying the return.")
+    add_return_payment(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
+
+
 @router.post("/orders/{order_id}/amount-returned")
 def record_amount_returned(
     order_id: int,
@@ -448,7 +470,8 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db)))
+    include_payments = latest_revision(db, order, "return") is None
+    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=include_payments))
 
 
 @router.get("/orders/{order_id}/updated-sales-order.pdf")
@@ -458,7 +481,8 @@ def admin_updated_sales_order(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no sales order.")
     filename = f"{order.order_number}-updated-sales-order.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db)))
+    include_payments = latest_revision(db, order, "return") is None
+    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=include_payments))
 
 
 @router.get("/orders/{order_id}/return-exchange.pdf")

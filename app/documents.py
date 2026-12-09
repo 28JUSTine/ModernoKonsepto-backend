@@ -410,7 +410,7 @@ def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | N
     pdf.ln(3)
 
 
-def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -> None:
+def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None, include_payments: bool = True) -> None:
     """Fees and payments for one changed set of materials."""
     bill = revised_bill(order, items)
     owed = Decimal("0.00") if bill["balance"] is None else Decimal(str(bill["balance"]))
@@ -439,7 +439,8 @@ def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -
             write_amount_pair(pdf, right_x, y, right[index][0], right[index][1], line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
-    write_payment_updates(pdf, order)
+    if include_payments:
+        write_payment_updates(pdf, order)
 
 
 def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -> None:
@@ -448,6 +449,7 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) ->
     if not bill["buyer_paid"]:
         write_revised_bill(pdf, order, items)
         return
+    give_back = Decimal(str(bill["amount_to_return"])) > 0
     lines = [
         ("Net total", pesos(bill["total"])),
         ("Payment updates", pesos(bill["payment_updates_total"])),
@@ -456,12 +458,14 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) ->
     ]
     for refund in bill["refunds"]:
         lines.append(("Amount returned", pesos(refund["amount"])))
-    left = Decimal("0.00") if bill["return_balance"] is None else Decimal(str(bill["return_balance"]))
-    lines.append(("Balance left to return", pesos(left)))
-    lines.append(("Total amount returned", pesos(bill["amount_returned"])))
+    if give_back:
+        left = Decimal("0.00") if bill["return_balance"] is None else Decimal(str(bill["return_balance"]))
+        lines.append(("Balance left to return", pesos(left)))
+        lines.append(("Total amount returned", pesos(bill["amount_returned"])))
     if bill["balance_to_pay"]:
         lines.append(("Balance To Pay:", pesos(bill["balance_to_pay"])))
-    lines.append(("Return status", payment_label(bill["return_status"])))
+    if give_back:
+        lines.append(("Return status", payment_label(bill["return_status"])))
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
@@ -470,9 +474,10 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) ->
         write_amount_pair(pdf, origin, y, label, amount, line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
+    write_payment_updates(pdf, order)
 
 
-def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
+def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, include_admin_notes: bool = False, terms: list[str] | None = None, include_payments: bool = True) -> bytes:
     """The updated materials, then the latest bill and payments."""
     pdf = LetterheadPDF(
         "Updated Sales Order",
@@ -484,11 +489,11 @@ def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, 
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_revision_materials(pdf, order, update_items, "Updated materials")
-    write_revised_bill(pdf, order, update_items)
+    write_revised_bill(pdf, order, update_items, include_payments=include_payments)
     return finish(pdf)
 
 
-def updated_receipt_pdf(order: SalesOrder, update_items: list[dict] | None = None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
+def updated_receipt_pdf(order: SalesOrder, update_items: list[dict] | None = None, include_admin_notes: bool = False, terms: list[str] | None = None, include_payments: bool = True) -> bytes:
     """Updated delivery receipt: the updated materials, the latest bill, and later payments."""
     pdf = LetterheadPDF(
         "Updated Delivery Receipt",
@@ -503,7 +508,7 @@ def updated_receipt_pdf(order: SalesOrder, update_items: list[dict] | None = Non
     pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     write_revision_materials(pdf, order, update_items, "Updated materials")
-    write_revised_bill(pdf, order, update_items)
+    write_revised_bill(pdf, order, update_items, include_payments=include_payments)
     return finish(pdf)
 
 
@@ -520,7 +525,7 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
     pdf.ln(3)
     if update_items:
         write_revision_materials(pdf, order, update_items, "Updated materials")
-        write_revised_bill(pdf, order, update_items)
+        write_revised_bill(pdf, order, update_items, include_payments=False)
         pdf.ln(3)
         write_revision_materials(
             pdf,
@@ -537,7 +542,6 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
         write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
         pdf.ln(2)
         write_price_columns(pdf, order, current_payment_lines(order))
-        write_payment_updates(pdf, order)
         pdf.ln(3)
         write_revision_materials(
             pdf,
