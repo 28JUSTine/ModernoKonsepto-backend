@@ -15,7 +15,7 @@ from fpdf import FPDF
 from .letterhead import LetterheadPDF, clean_notes, finish, pdf_text
 from .order_history import line_price_quote
 from .models import SalesOrder
-from .ordering import goods_total, material_label, order_total, payment_status_for, revised_bill, starting_balance
+from .ordering import goods_total, material_label, order_total, payment_status_for, return_settlement, revised_bill, starting_balance
 from .reports import payment_label
 
 
@@ -433,6 +433,34 @@ def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -
     write_payment_updates(pdf, order)
 
 
+def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -> None:
+    """Net total, total paid, the amount to give back, and the return status."""
+    bill = return_settlement(order, items)
+    if not bill["buyer_paid"]:
+        write_revised_bill(pdf, order, items)
+        return
+    lines = [
+        ("Net total", pesos(bill["total"])),
+        ("Payment updates", pesos(bill["payment_updates_total"])),
+        ("Total Paid amount", pesos(bill["total_paid"])),
+        ("Amount to return", pesos(bill["amount_to_return"])),
+    ]
+    if bill["balance_to_pay"]:
+        lines.append(("Balance To Pay:", pesos(bill["balance_to_pay"])))
+    lines.append(("Return status", payment_label(bill["return_status"])))
+    line = 6
+    pdf.ln(2)
+    y = pdf.get_y()
+    origin = block_start(pdf, 1)
+    for label, amount in lines:
+        write_amount_pair(pdf, origin, y, label, amount, line)
+        y += line
+    for refund in bill["refunds"]:
+        write_amount_pair(pdf, origin, y, "Amount returned", pesos(refund["amount"]), line)
+        y += line
+    pdf.set_xy(pdf.l_margin, y)
+
+
 def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
     """The updated materials, then the latest bill and payments."""
     pdf = LetterheadPDF(
@@ -497,7 +525,7 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
         "Return / exchange",
         compared_with=return_items or [],
     )
-    write_revised_bill(pdf, order, return_items)
+    write_return_bill(pdf, order, return_items)
     return finish(pdf)
 
 

@@ -48,7 +48,9 @@ from ..ordering import (
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
+    return_settlement,
     revised_bill,
+    add_return_refund,
     update_order,
 )
 from ..paging import page_result
@@ -244,7 +246,7 @@ def order_detail(db: Session, order) -> dict:
     payload["update_revision"] = update_revision
     payload["return_revision"] = return_revision
     payload["update_bill"] = revised_bill(order, (update_revision or {}).get("items")) if update_revision else None
-    payload["return_bill"] = revised_bill(order, (return_revision or {}).get("items")) if return_revision else None
+    payload["return_bill"] = return_settlement(order, (return_revision or {}).get("items")) if return_revision else None
     return payload
 
 
@@ -281,6 +283,27 @@ def record_payment_update(
     order.updated_at = datetime.now(timezone.utc)
     record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
     return order_payload(load_order(db, order.id), include_admin_notes=True)
+
+
+@router.post("/orders/{order_id}/amount-returned")
+def record_amount_returned(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Record money given back on a return. The button stays until the amount to return is paid."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "return")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save a return before recording an amount returned.")
+    add_return_refund(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "refund", f"Amount returned: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
 
 
 class RevisionLine(BaseModel):

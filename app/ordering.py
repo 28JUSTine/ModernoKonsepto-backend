@@ -20,6 +20,7 @@ from .models import (
     DiscountType,
     Material,
     OrderPayment,
+    OrderRefund,
     PageName,
     PaymentMode,
     SalesOrder,
@@ -41,6 +42,7 @@ def load_order(db: Session, order_id: int) -> SalesOrder | None:
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
             joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
             joinedload(SalesOrder.payments),
+            joinedload(SalesOrder.refunds),
         )
         .where(SalesOrder.id == order_id)
     )
@@ -57,6 +59,7 @@ def _order_options():
         joinedload(SalesOrder.items).joinedload(SalesOrderItem.material),
         joinedload(SalesOrder.items).joinedload(SalesOrderItem.alternate_material),
         joinedload(SalesOrder.payments),
+        joinedload(SalesOrder.refunds),
     )
 
 
@@ -392,6 +395,68 @@ def revised_bill(order: SalesOrder, items: list[dict] | None) -> dict:
         "balance": None if balance is None else money(balance),
         "payment_status": payment_status_for(balance, net),
     }
+
+
+def refunds_total(order: SalesOrder) -> Decimal:
+    total = sum((Decimal(row.amount) for row in order.refunds), Decimal("0.00"))
+    return total.quantize(Decimal("0.01"))
+
+
+def return_settlement(order: SalesOrder, items: list[dict] | None) -> dict:
+    """What to give back when the buyer already paid more than the new net total."""
+    bill = revised_bill(order, items)
+    net = Decimal(str(bill["total"]))
+    original = Decimal("0.00") if order.paid_amount is None else Decimal(order.paid_amount)
+    updates = payment_updates_total(order)
+    total_paid = (original + updates).quantize(Decimal("0.01"))
+    difference = (total_paid - net).quantize(Decimal("0.01"))
+    amount_to_return = difference if difference > 0 else Decimal("0.00")
+    returned = refunds_total(order)
+    left = (amount_to_return - returned).quantize(Decimal("0.01"))
+    if amount_to_return == 0 or left <= 0:
+        status = "paid"
+        left_value = None
+    elif returned == 0:
+        status = "unpaid"
+        left_value = left
+    else:
+        status = "partial"
+        left_value = left
+    still_owed = (-difference) if difference < 0 else Decimal("0.00")
+    refunds = sorted(order.refunds, key=lambda row: (row.created_at or row.id, row.id))
+    return {
+        **bill,
+        "buyer_paid": total_paid > 0,
+        "payment_updates_total": money(updates),
+        "total_paid": money(total_paid),
+        "amount_to_return": money(amount_to_return),
+        "amount_returned": money(returned),
+        "return_balance": None if left_value is None else money(left_value),
+        "return_status": status,
+        "balance_to_pay": money(still_owed) if still_owed > 0 else None,
+        "refunds": [
+            {"id": row.id, "amount": money(row.amount), "paid_on": row.created_at.isoformat() if row.created_at else ""}
+            for row in refunds
+        ],
+    }
+
+
+def add_return_refund(db: Session, order: SalesOrder, items: list[dict] | None, amount: Decimal) -> None:
+    """Record money given back. It cannot be more than the amount still to return."""
+    settlement = return_settlement(order, items)
+    if not settlement["buyer_paid"]:
+        raise HTTPException(status_code=422, detail="The buyer has not paid, so there is nothing to return.")
+    owed = Decimal("0.00") if settlement["return_balance"] is None else Decimal(str(settlement["return_balance"]))
+    if settlement["return_status"] == "paid" or owed <= 0:
+        raise HTTPException(status_code=422, detail="There is no amount left to return.")
+    paid = Decimal(amount).quantize(Decimal("0.01"))
+    if paid <= 0:
+        raise HTTPException(status_code=422, detail="Enter the amount returned.")
+    if paid > owed:
+        raise HTTPException(status_code=422, detail="The amount returned cannot be more than the amount left to return.")
+    refund = OrderRefund(amount=paid, created_at=datetime.now(timezone.utc))
+    order.refunds.append(refund)
+    db.add(refund)
 
 
 def material_label(material) -> str:

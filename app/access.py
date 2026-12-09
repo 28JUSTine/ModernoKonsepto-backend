@@ -200,6 +200,8 @@ def permission_for(path: str, method: str) -> str | None:
             return "orders.balance"
         if rest.endswith("/payment-update") and method == "POST":
             return "orders.balance"
+        if rest.endswith("/amount-returned") and method == "POST":
+            return "orders.balance"
         if rest.endswith("/updated-receipt.pdf") and method == "GET":
             return "orders.update"
         if rest.endswith("/purchase-order.pdf"):
