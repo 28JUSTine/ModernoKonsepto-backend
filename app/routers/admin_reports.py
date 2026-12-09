@@ -12,9 +12,9 @@ from ..database import get_db
 from ..documents import order_report_pdf
 from ..models import PageName, PaymentMode, User
 from ..order_history import history_payload, latest_revision
-from ..ordering import current_order_lines, load_order
+from ..ordering import current_order_lines, latest_order_figures, load_order
 from ..report_files import excel_file, pdf_file
-from ..reports import build_report, checked_filters, material_costs, order_cost, revision_events
+from ..reports import base_row, build_report, checked_filters, material_costs, order_cost, revision_events
 from ..access import seller_slugs
 from ..paging import PAGE_SIZE, clean_page
 from ..security import require_role
@@ -131,6 +131,7 @@ def download_order_report(kind: str, order_id: int, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail="Order not found.")
     events = revision_events(db, [order.id]).get(order.id, [])
     lines = current_order_lines(order, events)
+    summary = base_row(order, lines, latest_order_figures(db, [order]).get(order.id))
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
     return_items = (latest_revision(db, order, "return") or {}).get("items") or []
     cost_total = None
@@ -149,6 +150,7 @@ def download_order_report(kind: str, order_id: int, db: Session = Depends(get_db
         history_payload(db, order.id),
         update_items or None,
         return_items or None,
+        summary=summary,
         accounting=kind == "accounting",
         cost_total=cost_total,
         margin=margin,

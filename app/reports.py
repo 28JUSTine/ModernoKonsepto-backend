@@ -201,19 +201,26 @@ def shown_amount(value) -> float:
     return float(value)
 
 
+def fulfillment_label(order) -> str:
+    labels = {"ongoing": "Ongoing", "complete": "Complete", "cancelled": "Cancelled"}
+    return labels.get(order.fulfillment_status or "ongoing", "Ongoing")
+
+
 def base_row(order, lines: list[dict], figure: dict | None) -> dict:
-    """One report row. Totals follow the latest bill when the order was updated or returned."""
+    """The same total, paid amount, balance, and payment status as the orders list."""
     if figure is None:
         goods = money(goods_total(order))
         total = money(order_total(order))
         balance = shown_amount(order.balance)
         status = order.payment_status
+        paid = None if order.paid_amount is None else money(order.paid_amount)
     else:
         bill = revised_bill(order, lines)
         goods = bill["goods_total"]
         total = figure["total"]
         balance = shown_amount(figure["balance"])
         status = figure["payment_status"]
+        paid = figure["paid_amount"]
     return {
         "id": order.id,
         "date": sold_on(order.created_at).isoformat(),
@@ -223,11 +230,12 @@ def base_row(order, lines: list[dict], figure: dict | None) -> dict:
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
         "payment_status": payment_label(status),
+        "order_status": fulfillment_label(order),
         "materials": materials_text(lines),
         "goods_total": goods,
         "delivery_fee": money(order.delivery_fee),
         "total": total,
-        "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
+        "paid_amount": paid,
         "payment_updates": updates_text(order),
         "payment_update_total": money(sum((Decimal(row.amount) for row in order.payments), Decimal("0.00"))),
         "amount_returned": money(refunds_total(order)),

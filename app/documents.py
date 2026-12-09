@@ -697,7 +697,7 @@ def latest_return_moment(order: SalesOrder):
     return moment
 
 
-def order_report_pdf(order: SalesOrder, history: list[dict], update_items: list[dict] | None, return_items: list[dict] | None, accounting: bool = False, cost_total=None, margin=None, terms: list[str] | None = None) -> bytes:
+def order_report_pdf(order: SalesOrder, history: list[dict], update_items: list[dict] | None, return_items: list[dict] | None, summary: dict | None = None, accounting: bool = False, cost_total=None, margin=None, terms: list[str] | None = None) -> bytes:
     """One order: the latest materials, the bills, and the full history."""
     pdf = LetterheadPDF(
         "Accounting Report" if accounting else "Sales Report",
@@ -715,13 +715,18 @@ def order_report_pdf(order: SalesOrder, history: list[dict], update_items: list[
     seller = order.seller.name if order.seller else "Not assigned"
     place = ", ".join(part for part in [order.address, order.city, order.municipality] if part) or "-"
     status = {"ongoing": "Ongoing", "complete": "Complete", "cancelled": "Cancelled"}.get(order.fulfillment_status or "ongoing", "Ongoing")
+    paid_text = "-" if summary is None or summary.get("paid_amount") is None else pesos(summary["paid_amount"])
     facts = [
         f"Sales executive: {seller}",
         f"Contact: {order.contact_number or '-'}",
         f"Address: {place}",
         f"Payment method: {order.payment_mode.name if order.payment_mode else '-'}",
         f"Delivery: {order.delivery_mode.name if order.delivery_mode else '-'}",
-        f"Order status: {status}",
+        f"Status: {summary.get('order_status') if summary else status}",
+        f"Total: {pesos(summary['total']) if summary else pesos(order_total(order))}",
+        f"Paid amount: {paid_text}",
+        f"Balance: {pesos(summary['balance']) if summary else pesos(order.balance or 0)}",
+        f"Payment status: {summary.get('payment_status') if summary else payment_label(order.payment_status)}",
     ]
     for fact in facts:
         pdf.multi_cell(0, 5, pdf_text(fact), new_x="LMARGIN", new_y="NEXT")

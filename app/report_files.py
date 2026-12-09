@@ -17,6 +17,7 @@ SALES_COLUMNS = [
     ("page_name", "Page"),
     ("payment_mode", "Payment"),
     ("payment_status", "Payment status"),
+    ("order_status", "Status"),
     ("materials", "Materials"),
     ("goods_total", "Items"),
     ("delivery_fee", "Delivery fee"),
