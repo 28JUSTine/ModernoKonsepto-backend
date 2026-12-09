@@ -219,7 +219,11 @@ def role_counts(db: Session) -> dict:
 def labeled_counts(db: Session, model, counts: Counter, empty_label: str | None) -> list[dict]:
     rows = []
     for item in db.scalars(select(model).order_by(model.sort_order, model.id)).all():
-        rows.append({"label": item.name, "orders": counts.get(item.id, 0)})
+        row = {"label": item.name, "orders": counts.get(item.id, 0)}
+        logo = getattr(item, "logo_url", "") or ""
+        if logo:
+            row["logo"] = logo
+        rows.append(row)
     missing = counts.get(None, 0)
     if empty_label and missing:
         rows.append({"label": empty_label, "orders": missing})

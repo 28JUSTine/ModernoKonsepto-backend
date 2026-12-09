@@ -163,7 +163,7 @@ def order_form_lookups(db: Session = Depends(get_db)):
             }
             for row in materials
         ],
-        "pages": [{"id": row.id, "name": row.name} for row in pages],
+        "pages": [{"id": row.id, "name": row.name, "logo_url": row.logo_url or ""} for row in pages],
         "payments": [{"id": row.id, "name": row.name, "active": row.active} for row in payments],
         "deliveries": [{"id": row.id, "name": row.name} for row in deliveries],
         "fees": [{"id": row.id, "municipality": row.municipality, "fee": money(row.fee)} for row in fees],

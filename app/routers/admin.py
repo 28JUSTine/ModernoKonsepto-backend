@@ -616,6 +616,7 @@ def list_page_names(db: Session = Depends(get_db)):
             "latitude": float(row.latitude) if row.latitude is not None else None,
             "longitude": float(row.longitude) if row.longitude is not None else None,
             "messenger_url": row.messenger_url or "",
+            "logo_url": row.logo_url or "",
         }
         for row in rows
     ]

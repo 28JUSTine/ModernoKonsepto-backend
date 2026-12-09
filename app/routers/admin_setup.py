@@ -1,16 +1,21 @@
 """Admin edits for categories, page names, and delivery modes."""
 
 import re
+import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import MAX_UPLOAD_BYTES, MEDIA_DIR
 from ..database import get_db
 from ..models import Category, DeliveryMode, Material, PageName, SalesOrder
 from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
+
+LOGO_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 router = APIRouter(prefix="/api/admin", tags=["admin-setup"], dependencies=[Depends(require_role)])
 
@@ -31,6 +36,7 @@ class PageWrite(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     messenger_url: str = Field(default="", max_length=300)
+    logo_url: str = Field(default="", max_length=300)
 
 
 def slugify(value: str) -> str:
@@ -65,6 +71,7 @@ def page_payload(row: PageName) -> dict:
         "latitude": float(row.latitude) if row.latitude is not None else None,
         "longitude": float(row.longitude) if row.longitude is not None else None,
         "messenger_url": row.messenger_url or "",
+        "logo_url": row.logo_url or "",
     }
 
 
@@ -73,6 +80,7 @@ def apply_page(row: PageName, form: PageWrite) -> None:
     row.latitude = form.latitude
     row.longitude = form.longitude
     row.messenger_url = form.messenger_url.strip()
+    row.logo_url = form.logo_url.strip()
 
 
 def next_sort(db: Session, model) -> int:
@@ -158,6 +166,21 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="Move the materials out of this category before deleting it.")
     db.delete(row)
     db.commit()
+
+
+@router.post("/page-names/logos")
+async def upload_page_logo(file: UploadFile = File(...)):
+    original = Path(file.filename or "logo").name
+    extension = Path(original).suffix.lower()
+    if extension not in LOGO_EXTENSIONS:
+        raise HTTPException(status_code=422, detail="Upload a JPG or PNG logo.")
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Keep the logo under 10 MB.")
+    destination = MEDIA_DIR / "pages" / f"{uuid.uuid4().hex}{extension}"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+    return {"url": f"/media/pages/{destination.name}"}
 
 
 @router.post("/page-names", status_code=201)

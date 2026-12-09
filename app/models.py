@@ -174,6 +174,7 @@ class PageName(Base):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     messenger_url: Mapped[str] = mapped_column(String(300), default="")
+    logo_url: Mapped[str] = mapped_column(String(300), default="")
     sort_order: Mapped[int] = mapped_column(default=0)
 
 

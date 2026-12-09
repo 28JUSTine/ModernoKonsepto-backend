@@ -343,13 +343,6 @@ def require_buyer(db: Session, buyer_id: int) -> User:
     return buyer
 
 
-def material_by_slug(db: Session, slug: str) -> Material:
-    material = db.scalar(select(Material).where(Material.slug == slug))
-    if not material:
-        raise HTTPException(status_code=422, detail="That material was not found.")
-    return material
-
-
 def line_items(db: Session, lines: list[tuple]) -> list[SalesOrderItem]:
     """One row per material. If the same material is listed twice, the quantities are added."""
     combined: dict[int, tuple[int, int | None]] = {}
@@ -763,6 +756,7 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         },
         "seller_name": order.seller.name if order.seller else None,
         "page_name": order.page_name.name if order.page_name else None,
+        "page_logo": order.page_name.logo_url if order.page_name and order.page_name.logo_url else None,
         "page_name_id": order.page_name_id,
         "customer_name": order.customer_name or (order.buyer.name if order.buyer else ""),
         "kind": order.kind or "order",
