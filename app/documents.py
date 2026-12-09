@@ -13,6 +13,7 @@ from decimal import Decimal
 from fpdf import FPDF
 
 from .letterhead import LetterheadPDF, clean_notes, finish, pdf_text
+from .order_history import line_price_quote
 from .models import SalesOrder
 from .ordering import goods_total, material_label, order_total, payment_status_for, starting_balance
 from .reports import payment_label
@@ -413,22 +414,33 @@ def updated_order_pdf(order: SalesOrder, working: dict, terms: list[str] | None 
     pdf.multi_cell(0, 5, pdf_text(f"Payment method: {working.get('payment_mode_name') or '-'}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     usable = content_width(pdf)
+    original = {
+        item.material_id: {"material_id": item.material_id, "name": material_label(item.material), "quantity": item.quantity, "unit_price": float(item.unit_price)}
+        for item in order.items
+    }
+    latest = working.get("items") or []
     rows = []
-    for item in working.get("items") or []:
+    for item in latest:
         amount = Decimal(str(item["quantity"])) * Decimal(str(item["unit_price"]))
+        earlier = original.get(item.get("material_id"))
+        quote = line_price_quote(list(original.values()), latest, item)
+        name = item.get("name") or "-"
+        if quote:
+            name = f"{name} ({quote})"
         rows.append([
-            item.get("name") or "-",
+            name,
             item.get("warehouse") or "-",
             item.get("internal_code") or "-",
+            str(earlier["quantity"]) if earlier else "-",
             str(item.get("quantity")),
             pesos(item.get("unit_price")),
             pesos(amount),
         ])
     write_wrapped_table(
         pdf,
-        ["Material", "Warehouse", "Internal code", "Qty", "Unit price", "Amount"],
+        ["Material", "Warehouse", "Internal code", "Qty", "Updated qty", "Unit price", "Amount"],
         rows,
-        [usable * 0.24, usable * 0.12, usable * 0.28, usable * 0.08, usable * 0.14, usable * 0.14],
+        [usable * 0.24, usable * 0.10, usable * 0.22, usable * 0.08, usable * 0.10, usable * 0.13, usable * 0.13],
     )
     return finish(pdf)
 

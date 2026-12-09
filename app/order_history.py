@@ -1,6 +1,7 @@
 """A log of what changed on a DR, and the revision that does not rewrite the original."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -65,6 +66,14 @@ def latest_working(db: Session, order: SalesOrder) -> dict:
     return snapshot_from_order(order)
 
 
+def latest_revision(db: Session, order: SalesOrder, kind: str) -> dict | None:
+    """The newest update, or the newest return. The other kind is left out."""
+    for event in reversed(_events(db, order.id)):
+        if event.kind == kind and event.snapshot:
+            return event.snapshot
+    return None
+
+
 def history_payload(db: Session, order_id: int) -> list[dict]:
     rows = []
     for event in _events(db, order_id):
@@ -106,11 +115,84 @@ def require_open(order: SalesOrder) -> None:
         raise HTTPException(status_code=409, detail="This DR is closed.")
 
 
-def item_lines(snapshot: dict) -> str:
-    parts = []
-    for item in snapshot.get("items") or []:
-        parts.append(f"{item.get('name')} x {item.get('quantity')}")
-    return ", ".join(parts) or "No materials"
+def php(value) -> str:
+    number = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+    return f"PHP {number:,.2f}"
+
+
+def price_gap(compared_with: str, earlier, later) -> str:
+    """How much a later price sits above or below an earlier one."""
+    difference = (Decimal(str(later or 0)) - Decimal(str(earlier or 0))).quantize(Decimal("0.01"))
+    if difference == 0:
+        return ""
+    direction = "higher" if difference > 0 else "lower"
+    return f"{php(abs(difference))} {direction} than {compared_with}"
+
+
+def _indexed(items) -> dict:
+    rows = {}
+    for item in items or []:
+        rows[item.get("material_id")] = item
+    return rows
+
+
+def material_change_lines(before_items, after_items) -> list[str]:
+    """One line per quantity or price change, including a higher or lower quote."""
+    before = _indexed(before_items)
+    after = _indexed(after_items)
+    lines = []
+    reduced = []
+    for material_id, item in before.items():
+        current = after.get(material_id)
+        if current is None:
+            lines.append(f"Returned {item.get('name')} x {item.get('quantity')} at {php(item.get('unit_price'))}")
+            reduced.append(item)
+            continue
+        quantity_changed = current.get("quantity") != item.get("quantity")
+        price_changed = str(current.get("unit_price")) != str(item.get("unit_price"))
+        if not quantity_changed and not price_changed:
+            continue
+        lines.append(
+            f"{item.get('name')}: quantity {item.get('quantity')} to {current.get('quantity')}, "
+            f"unit price {php(current.get('unit_price'))}"
+        )
+        if current.get("quantity", 0) < item.get("quantity", 0):
+            reduced.append(item)
+        gap = price_gap(item.get("name") or "the original", item.get("unit_price"), current.get("unit_price"))
+        if gap:
+            lines.append(gap)
+    for material_id, item in after.items():
+        if material_id in before:
+            continue
+        quote = f"Exchange: {item.get('name')} x {item.get('quantity')} at {php(item.get('unit_price'))}"
+        gaps = [
+            price_gap(source.get("name") or "the returned material", source.get("unit_price"), item.get("unit_price"))
+            for source in reduced
+        ]
+        gaps = [gap for gap in gaps if gap]
+        if gaps:
+            quote = f"{quote}. {'. '.join(gaps)}"
+        lines.append(quote)
+    return lines
+
+
+def line_price_quote(before_items, after_items, item) -> str:
+    """The higher or lower amount for one latest line, when its price differs."""
+    before = _indexed(before_items)
+    after = _indexed(after_items)
+    earlier = before.get(item.get("material_id"))
+    if earlier:
+        return price_gap(earlier.get("name") or "the original", earlier.get("unit_price"), item.get("unit_price"))
+    reduced = []
+    for material_id, source in before.items():
+        current = after.get(material_id)
+        if current is None or current.get("quantity", 0) < source.get("quantity", 0):
+            reduced.append(source)
+    gaps = [
+        price_gap(source.get("name") or "the returned material", source.get("unit_price"), item.get("unit_price"))
+        for source in reduced
+    ]
+    return ". ".join(gap for gap in gaps if gap)
 
 
 def change_summary(before: dict, after: dict) -> str:
@@ -128,10 +210,7 @@ def change_summary(before: dict, after: dict) -> str:
         new = after.get(key) or ""
         if old != new:
             lines.append(f"{label}: {old or 'blank'} to {new or 'blank'}")
-    old_items = item_lines(before)
-    new_items = item_lines(after)
-    if old_items != new_items:
-        lines.append(f"Materials: {old_items} to {new_items}")
+    lines.extend(material_change_lines(before.get("items"), after.get("items")))
     return "\n".join(lines) or "Saved with no visible change."
 
 

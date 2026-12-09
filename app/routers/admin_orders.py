@@ -25,6 +25,7 @@ from ..documents import (
 from ..order_history import (
     change_summary,
     history_payload,
+    latest_revision,
     latest_working,
     record_event,
     require_open,
@@ -235,6 +236,8 @@ def order_detail(db: Session, order) -> dict:
     payload = order_payload(order, include_admin_notes=True)
     payload["history"] = history_payload(db, order.id)
     payload["working"] = latest_working(db, order)
+    payload["update_revision"] = latest_revision(db, order, "update")
+    payload["return_revision"] = latest_revision(db, order, "return")
     return payload
 
 
