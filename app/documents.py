@@ -15,7 +15,7 @@ from fpdf import FPDF
 from .letterhead import LetterheadPDF, clean_notes, finish, pdf_text
 from .order_history import line_price_quote
 from .models import SalesOrder
-from .ordering import goods_total, material_label, order_total, payment_status_for, return_settlement, revised_bill, starting_balance
+from .ordering import goods_total, items_after_same_exchange, lines_before_latest_return, material_label, order_total, payment_status_for, return_settlement, revised_bill, starting_balance
 from .reports import payment_label
 
 
@@ -361,7 +361,7 @@ def changed_snapshot_lines(order: SalesOrder, latest: list[dict] | None, baselin
     return rows
 
 
-def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | None, heading: str, compared_with: list[dict] | None = None, baseline: list[dict] | None = None) -> None:
+def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | None, heading: str, compared_with: list[dict] | None = None, baseline: list[dict] | None = None, keep_removed_amount: bool = False) -> None:
     """One staff table: the first quantity, the latest quantity, and a higher or lower price."""
     pdf.set_font("Helvetica", "B", 11)
     pdf.cell(0, 8, heading, new_x="LMARGIN", new_y="NEXT")
@@ -387,8 +387,12 @@ def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | N
     usable = content_width(pdf)
     rows = []
     for item in items:
-        amount = Decimal(str(item.get("quantity") or 0)) * Decimal(str(item.get("unit_price") or 0))
         earlier = original.get(item.get("material_id"))
+        quantity = item.get("quantity") or 0
+        # A returned line stays at its original amount. Giving money back does not rewrite it.
+        if keep_removed_amount and int(quantity) == 0 and earlier:
+            quantity = earlier.get("quantity") or 0
+        amount = Decimal(str(quantity)) * Decimal(str(item.get("unit_price") or 0))
         quote = line_price_quote(list(original.values()), source, item)
         name = item.get("name") or "-"
         if quote:
@@ -447,9 +451,10 @@ def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None, i
 
 def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None, payments=None) -> None:
     """Net total, total paid, the amount to give back, and the return status."""
+    counted = items_after_same_exchange(lines_before_latest_return(order), items)
     bill = return_settlement(order, items)
     if not bill["buyer_paid"]:
-        write_revised_bill(pdf, order, items, payments=payments)
+        write_revised_bill(pdf, order, counted, payments=payments)
         return
     give_back = Decimal(str(bill["amount_to_return"])) > 0
     lines = [
@@ -464,8 +469,8 @@ def write_return_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None, pa
         left = Decimal("0.00") if bill["return_balance"] is None else Decimal(str(bill["return_balance"]))
         lines.append(("Balance left to return", pesos(left)))
         lines.append(("Total amount returned", pesos(bill["amount_returned"])))
-    if bill["balance_to_pay"]:
-        lines.append(("Balance To Pay:", pesos(bill["balance_to_pay"])))
+    owed = Decimal("0.00") if not bill["balance_to_pay"] else Decimal(str(bill["balance_to_pay"]))
+    lines.append(("Balance To Pay:", pesos(owed)))
     if give_back:
         lines.append(("Return status", payment_label(bill["return_status"])))
     else:
@@ -538,6 +543,7 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
             "Return / exchange",
             compared_with=return_items or [],
             baseline=update_items,
+            keep_removed_amount=True,
         )
     else:
         pdf.set_font("Helvetica", "B", 11)
@@ -553,6 +559,7 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
             changed_snapshot_lines(order, return_items),
             "Return / exchange",
             compared_with=return_items or [],
+            keep_removed_amount=True,
         )
     write_return_bill(pdf, order, return_items, payments=later_payments if update_items else None)
     return finish(pdf)

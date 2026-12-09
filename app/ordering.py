@@ -457,16 +457,97 @@ def refunds_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
+def _event_moment(event) -> datetime:
+    moment = event.created_at or datetime.min
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment
+
+
+def _original_item_rows(order: SalesOrder) -> list[dict]:
+    return [
+        {
+            "material_id": item.material_id,
+            "quantity": item.quantity,
+            "unit_price": money(item.unit_price),
+        }
+        for item in order.items
+    ]
+
+
+def lines_before_latest_return(order: SalesOrder) -> list[dict]:
+    """The materials already on the DR before the latest return or exchange."""
+    events = [
+        event
+        for event in order.events
+        if event.kind in ("update", "return") and event.snapshot
+    ]
+    events.sort(key=lambda event: (_event_moment(event), event.id))
+    before = None
+    baseline = None
+    for event in events:
+        if event.kind == "return":
+            baseline = before if before is not None else _original_item_rows(order)
+        before = event.snapshot.get("items") or []
+    if baseline is None:
+        return _original_item_rows(order)
+    return baseline
+
+
+def _same_money(left, right) -> bool:
+    return Decimal(str(left or 0)).quantize(Decimal("0.01")) == Decimal(str(right or 0)).quantize(Decimal("0.01"))
+
+
+def items_after_same_exchange(previous: list[dict], items: list[dict] | None) -> list[dict]:
+    """A new line with the same price and quantity replaces the one already paid.
+
+    The net total stays the same, so that line is not charged a second time.
+    A cheaper or more expensive line stays, and the bill follows the new total.
+    """
+    rows = list(items or [])
+    known = {row.get("material_id") for row in previous or []}
+    added = [row for row in rows if row.get("material_id") not in known]
+    if not added:
+        return rows
+    used = set()
+    drop = set()
+    for new_line in added:
+        for kept in rows:
+            material_id = kept.get("material_id")
+            if material_id not in known or material_id in used:
+                continue
+            if int(kept.get("quantity") or 0) != int(new_line.get("quantity") or 0):
+                continue
+            if not _same_money(kept.get("unit_price"), new_line.get("unit_price")):
+                continue
+            drop.add(material_id)
+            used.add(material_id)
+            break
+    if not drop:
+        return rows
+    return [row for row in rows if row.get("material_id") not in drop]
+
+
 def return_settlement(order: SalesOrder, items: list[dict] | None) -> dict:
-    """What to give back when the buyer already paid more than the new net total."""
-    bill = revised_bill(order, items)
+    """What is left to pay, or to give back, from the latest materials."""
+    counted = items_after_same_exchange(lines_before_latest_return(order), items)
+    bill = revised_bill(order, counted)
     net = Decimal(str(bill["total"]))
     original = Decimal("0.00") if order.paid_amount is None else Decimal(order.paid_amount)
     updates = payment_updates_total(order)
     total_paid = (original + updates).quantize(Decimal("0.01"))
-    difference = (total_paid - net).quantize(Decimal("0.01"))
-    amount_to_return = difference if difference > 0 else Decimal("0.00")
     returned = refunds_total(order)
+    # Money already given back is not still available to cover a higher total.
+    credit = (total_paid - returned).quantize(Decimal("0.01"))
+    if credit < 0:
+        credit = Decimal("0.00")
+    if total_paid > 0 and net > credit:
+        still_owed = (net - credit).quantize(Decimal("0.01"))
+        amount_to_return = Decimal("0.00")
+    else:
+        still_owed = Decimal("0.00")
+        difference = (total_paid - net).quantize(Decimal("0.01"))
+        amount_to_return = difference if difference > 0 else Decimal("0.00")
     left = (amount_to_return - returned).quantize(Decimal("0.01"))
     if amount_to_return == 0 or left <= 0:
         status = "paid"
@@ -477,7 +558,6 @@ def return_settlement(order: SalesOrder, items: list[dict] | None) -> dict:
     else:
         status = "partial"
         left_value = left
-    still_owed = (-difference) if difference < 0 else Decimal("0.00")
     refunds = sorted(order.refunds, key=lambda row: (row.created_at or row.id, row.id))
     return {
         **bill,
@@ -488,6 +568,11 @@ def return_settlement(order: SalesOrder, items: list[dict] | None) -> dict:
         "amount_returned": money(returned),
         "return_balance": None if left_value is None else money(left_value),
         "return_status": status,
+        "payment_status": (
+            payment_status_for(still_owed if still_owed > 0 else None, net)
+            if total_paid > 0
+            else bill["payment_status"]
+        ),
         "balance_to_pay": money(still_owed) if still_owed > 0 else None,
         "refunds": [
             {"id": row.id, "amount": money(row.amount), "paid_on": row.created_at.isoformat() if row.created_at else ""}
