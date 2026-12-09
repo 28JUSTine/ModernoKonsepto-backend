@@ -358,6 +358,42 @@ def order_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
+def revised_bill(order: SalesOrder, items: list[dict] | None) -> dict:
+    """The same fees and payments, with the items total taken from these lines."""
+    goods = Decimal("0.00")
+    for item in items or []:
+        goods += Decimal(str(item.get("quantity") or 0)) * Decimal(str(item.get("unit_price") or 0))
+    goods = goods.quantize(Decimal("0.01"))
+    assistance = Decimal(order.assistance_fee)
+    delivery = Decimal(order.delivery_fee)
+    room = goods + assistance + delivery
+    discount = min(Decimal(order.discount_amount), room).quantize(Decimal("0.01"))
+    net = (room - discount).quantize(Decimal("0.01"))
+    if net < 0:
+        net = Decimal("0.00")
+    paid = None if order.paid_amount is None else Decimal(order.paid_amount)
+    if paid is None:
+        base = net if cash_on_delivery(order.payment_mode) else None
+    else:
+        remaining = (net - paid).quantize(Decimal("0.01"))
+        base = None if remaining <= 0 else remaining
+    added = payment_updates_total(order)
+    if base is None or added >= base:
+        balance = None
+    else:
+        balance = (base - added).quantize(Decimal("0.01"))
+    return {
+        "assistance_fee": money(assistance),
+        "goods_total": money(goods),
+        "delivery_fee": money(delivery),
+        "discount_amount": money(discount),
+        "total": money(net),
+        "paid_amount": None if paid is None else money(paid),
+        "balance": None if balance is None else money(balance),
+        "payment_status": payment_status_for(balance, net),
+    }
+
+
 def material_label(material) -> str:
     shade = (material.shade or "").strip()
     if shade:

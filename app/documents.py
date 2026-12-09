@@ -15,7 +15,7 @@ from fpdf import FPDF
 from .letterhead import LetterheadPDF, clean_notes, finish, pdf_text
 from .order_history import line_price_quote
 from .models import SalesOrder
-from .ordering import goods_total, material_label, order_total, payment_status_for, starting_balance
+from .ordering import goods_total, material_label, order_total, payment_status_for, revised_bill, starting_balance
 from .reports import payment_label
 
 
@@ -401,9 +401,35 @@ def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | N
     pdf.ln(3)
 
 
-def write_latest_bill(pdf: FPDF, order: SalesOrder) -> None:
-    """The fees, the balance left after later payments, and each payment update."""
-    write_price_columns(pdf, order, current_payment_lines(order))
+def write_revised_bill(pdf: FPDF, order: SalesOrder, items: list[dict] | None) -> None:
+    """Fees and payments for one changed set of materials."""
+    bill = revised_bill(order, items)
+    owed = Decimal("0.00") if bill["balance"] is None else Decimal(str(bill["balance"]))
+    paid = "-" if bill["paid_amount"] is None else pesos(bill["paid_amount"])
+    lines = [
+        ("Net total", pesos(bill["total"])),
+        ("Paid amount", paid),
+        ("Balance To Pay:" if owed > 0 else "Balance", pesos(owed)),
+        ("Payment status", payment_label(bill["payment_status"])),
+    ]
+    line = 6
+    left = [
+        ("Assistance fee", pesos(bill["assistance_fee"])),
+        ("Items", pesos(bill["goods_total"])),
+        ("Delivery fee", pesos(bill["delivery_fee"])),
+    ]
+    right = [("Discount", pesos(bill["discount_amount"])), *lines]
+    pdf.ln(2)
+    y = pdf.get_y()
+    origin = block_start(pdf, 2)
+    right_x = origin + PAIR_LABEL + PAIR_AMOUNT + COLUMN_GAP
+    for index in range(max(len(left), len(right))):
+        if index < len(left):
+            write_amount_pair(pdf, origin, y, left[index][0], left[index][1], line)
+        if index < len(right):
+            write_amount_pair(pdf, right_x, y, right[index][0], right[index][1], line)
+        y += line
+    pdf.set_xy(pdf.l_margin, y)
     write_payment_updates(pdf, order)
 
 
@@ -419,7 +445,7 @@ def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, 
     write_info_rows(pdf, receipt_details(order))
     pdf.ln(3)
     write_revision_materials(pdf, order, update_items, "Updated materials")
-    write_latest_bill(pdf, order)
+    write_revised_bill(pdf, order, update_items)
     return finish(pdf)
 
 
@@ -438,7 +464,7 @@ def updated_receipt_pdf(order: SalesOrder, update_items: list[dict] | None = Non
     pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     write_revision_materials(pdf, order, update_items, "Updated materials")
-    write_latest_bill(pdf, order)
+    write_revised_bill(pdf, order, update_items)
     return finish(pdf)
 
 
@@ -457,8 +483,13 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
     pdf.cell(0, 8, "Materials", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
+    pdf.ln(2)
+    write_price_columns(pdf, order, current_payment_lines(order))
+    write_payment_updates(pdf, order)
     pdf.ln(3)
     write_revision_materials(pdf, order, update_items, "Updated materials")
+    if update_items:
+        write_revised_bill(pdf, order, update_items)
     write_revision_materials(
         pdf,
         order,
@@ -466,6 +497,7 @@ def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, retu
         "Return / exchange",
         compared_with=return_items or [],
     )
+    write_revised_bill(pdf, order, return_items)
     return finish(pdf)
 
 

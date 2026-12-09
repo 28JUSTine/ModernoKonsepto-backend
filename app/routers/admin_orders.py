@@ -48,6 +48,7 @@ from ..ordering import (
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
+    revised_bill,
     update_order,
 )
 from ..paging import page_result
@@ -238,8 +239,12 @@ def order_detail(db: Session, order) -> dict:
     payload = order_payload(order, include_admin_notes=True)
     payload["history"] = history_payload(db, order.id)
     payload["working"] = latest_working(db, order)
-    payload["update_revision"] = latest_revision(db, order, "update")
-    payload["return_revision"] = latest_revision(db, order, "return")
+    update_revision = latest_revision(db, order, "update")
+    return_revision = latest_revision(db, order, "return")
+    payload["update_revision"] = update_revision
+    payload["return_revision"] = return_revision
+    payload["update_bill"] = revised_bill(order, (update_revision or {}).get("items")) if update_revision else None
+    payload["return_bill"] = revised_bill(order, (return_revision or {}).get("items")) if return_revision else None
     return payload
 
 
