@@ -19,6 +19,7 @@ from .models import (
     DeliveryMode,
     DiscountType,
     Material,
+    OrderEvent,
     OrderPayment,
     OrderRefund,
     PageName,
@@ -533,6 +534,76 @@ def _item_payload(item, include_staff: bool) -> dict:
         payload["warehouse"] = item.material.warehouse or ""
         payload["internal_code"] = item.material.internal_code or ""
     return payload
+
+
+def _money_received(order: SalesOrder):
+    """The original paid amount plus later payments. Blank stays blank until money is received."""
+    updates = payment_updates_total(order)
+    if order.paid_amount is None and updates == 0:
+        return None
+    base = Decimal("0.00") if order.paid_amount is None else Decimal(order.paid_amount)
+    return money((base + updates).quantize(Decimal("0.01")))
+
+
+def latest_order_figures(db: Session, orders: list[SalesOrder]) -> dict[int, dict]:
+    """List columns follow the return when one exists, otherwise the updated materials."""
+    if not orders:
+        return {}
+    ids = [order.id for order in orders]
+    events = db.scalars(
+        select(OrderEvent)
+        .where(OrderEvent.sales_order_id.in_(ids), OrderEvent.kind.in_(("update", "return")))
+        .order_by(OrderEvent.created_at, OrderEvent.id)
+    ).all()
+    grouped: dict[int, list] = {}
+    for event in events:
+        grouped.setdefault(event.sales_order_id, []).append(event)
+    figures = {}
+    for order in orders:
+        latest = _figures_from_revisions(order, grouped.get(order.id, []))
+        if latest is not None:
+            figures[order.id] = latest
+    return figures
+
+
+def _figures_from_revisions(order: SalesOrder, events: list) -> dict | None:
+    update = None
+    returned = None
+    for event in events:
+        if not event.snapshot:
+            continue
+        if event.kind == "update":
+            update = event
+        elif event.kind == "return":
+            returned = event
+    if returned is not None:
+        bill = return_settlement(order, returned.snapshot.get("items"))
+        give_back = Decimal(str(bill["amount_to_return"])) > 0
+        if give_back:
+            balance = bill["return_balance"]
+            status = bill["return_status"]
+        elif bill["balance_to_pay"] is not None:
+            balance = bill["balance_to_pay"]
+            status = bill["payment_status"]
+        else:
+            balance = bill["balance"]
+            status = bill["payment_status"]
+        paid = bill["total_paid"] if bill["buyer_paid"] else bill["paid_amount"]
+        return {
+            "total": bill["total"],
+            "paid_amount": paid,
+            "balance": balance,
+            "payment_status": status,
+        }
+    if update is None:
+        return None
+    bill = revised_bill(order, update.snapshot.get("items"))
+    return {
+        "total": bill["total"],
+        "paid_amount": _money_received(order),
+        "balance": bill["balance"],
+        "payment_status": bill["payment_status"],
+    }
 
 
 def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:

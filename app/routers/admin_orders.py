@@ -44,6 +44,7 @@ from ..ordering import (
     list_order_page,
     load_order,
     buyer_for_account,
+    latest_order_figures,
     order_payload,
     add_payment_update,
     add_return_payment,
@@ -193,7 +194,11 @@ def save_fields(form: AdminOrderWrite) -> dict:
 @router.get("/orders")
 def all_orders(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
     rows, total = list_order_page(db, page, kind="order")
-    return page_result([order_payload(order, include_admin_notes=True) for order in rows], total, page)
+    payloads = [order_payload(order, include_admin_notes=True) for order in rows]
+    figures = latest_order_figures(db, rows)
+    for payload in payloads:
+        payload.update(figures.get(payload["id"], {}))
+    return page_result(payloads, total, page)
 
 
 @router.get("/quotations")
