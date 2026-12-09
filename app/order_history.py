@@ -75,8 +75,9 @@ def latest_revision(db: Session, order: SalesOrder, kind: str) -> dict | None:
 
 
 def history_payload(db: Session, order_id: int) -> list[dict]:
+    """Newest change first, so the log and the history print read the same way."""
     rows = []
-    for event in _events(db, order_id):
+    for event in reversed(_events(db, order_id)):
         rows.append({
             "id": event.id,
             "kind": event.kind,
