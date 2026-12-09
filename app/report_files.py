@@ -7,7 +7,7 @@ from openpyxl import Workbook
 from openpyxl.drawing.image import Image as SheetImage
 
 from .documents import fitted_text, pesos
-from .letterhead import COMPANY_LINES, TERMS, LetterheadPDF, brand_logo, clean_notes, pdf_text
+from .letterhead import COMPANY_LINES, LetterheadPDF, brand_logo, clean_notes, finish, pdf_text
 
 SALES_COLUMNS = [
     ("date", "Date"),
@@ -101,9 +101,6 @@ def excel_file(report: dict, notes: str = "") -> bytes:
         sheet.append(["Margin", totals["margin"]])
     sheet.append([])
     sheet.append(["Prepared By", "Checked By", "Received By"])
-    sheet.append(["Terms & Conditions"])
-    for term in TERMS:
-        sheet.append([f"- {term}"])
     printed = clean_notes(notes)
     if printed:
         sheet.append([f"Notes: {printed}"])
@@ -124,7 +121,7 @@ def cell_value(row: dict, key: str):
 def pdf_file(report: dict, notes: str = "") -> bytes:
     columns = columns_for(report["kind"])
     title = "Accounting Report" if report["kind"] == "accounting" else "Sales Report"
-    pdf = LetterheadPDF(title, notes, orientation="L", page_name=report_page(report))
+    pdf = LetterheadPDF(title, notes, orientation="L", page_name=report_page(report), show_terms=False)
     pdf.set_font("Helvetica", size=9)
     pdf.multi_cell(0, 5, pdf_text(report["summary"]), new_x="LMARGIN", new_y="NEXT")
     if report.get("cost_note"):
@@ -149,7 +146,7 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
         margin = "Not complete" if totals["margin"] is None else pesos(totals["margin"])
         pdf.cell(0, 6, f"Cost of goods: {cost}", new_x="LMARGIN", new_y="NEXT")
         pdf.cell(0, 6, f"Margin: {margin}", new_x="LMARGIN", new_y="NEXT")
-    return bytes(pdf.output())
+    return finish(pdf)
 
 
 def display(value, key: str) -> str:

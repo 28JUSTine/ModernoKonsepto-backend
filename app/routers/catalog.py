@@ -14,6 +14,7 @@ from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, Discoun
 from ..places import suggest_branches
 from ..security import get_current_user, require_user
 from ..serialize import money, public_catalog, public_category
+from ..content import public_projects, public_stores
 from ..storage import load_data
 
 router = APIRouter(prefix="/api", tags=["catalog"])
@@ -147,16 +148,13 @@ def get_product(slug: str, db: Session = Depends(get_db), user=Depends(get_curre
 
 
 @router.get("/projects")
-def list_projects(sector: str | None = None):
-    projects = load_data("projects")
-    if sector:
-        projects = [project for project in projects if project["sector"].lower() == sector.lower()]
-    return projects
+def list_projects(sector: str | None = None, db: Session = Depends(get_db)):
+    return public_projects(db, sector)
 
 
 @router.get("/stores")
-def list_stores():
-    return load_data("stores")
+def list_stores(db: Session = Depends(get_db)):
+    return public_stores(db)
 
 
 @router.get("/delivery-fees")

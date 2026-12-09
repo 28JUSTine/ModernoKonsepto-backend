@@ -13,7 +13,26 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..documents import delivery_receipt_pdf, purchase_order_pdf, quotation_pdf, sales_order_pdf, updated_receipt_pdf
+from ..documents import (
+    delivery_receipt_pdf,
+    history_order_pdf,
+    purchase_order_pdf,
+    quotation_pdf,
+    sales_order_pdf,
+    updated_order_pdf,
+    updated_receipt_pdf,
+)
+from ..order_history import (
+    change_summary,
+    history_payload,
+    latest_working,
+    record_event,
+    require_open,
+    save_revision,
+    set_fulfillment,
+    snapshot_from_order,
+)
+from ..terms import term_lines
 from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
     create_order,
@@ -188,7 +207,8 @@ def create_sales_order(
         kind="order",
         **save_fields(form),
     )
-    return order_payload(order, include_admin_notes=True)
+    record_event(db, order, "created", "Order created.", seller, snapshot_from_order(order))
+    return order_payload(load_order(db, order.id), include_admin_notes=True)
 
 
 @router.post("/quotations", status_code=201)
@@ -211,9 +231,16 @@ def create_quotation(
     return order_payload(order, include_admin_notes=True)
 
 
+def order_detail(db: Session, order) -> dict:
+    payload = order_payload(order, include_admin_notes=True)
+    payload["history"] = history_payload(db, order.id)
+    payload["working"] = latest_working(db, order)
+    return payload
+
+
 @router.get("/orders/{order_id}")
 def get_sales_order(order_id: int, db: Session = Depends(get_db)):
-    return order_payload(saved_order(db, order_id), include_admin_notes=True)
+    return order_detail(db, saved_order(db, order_id))
 
 
 @router.patch("/orders/{order_id}/balance")
@@ -229,15 +256,71 @@ def set_paid_amount(order_id: int, form: PaidWrite, db: Session = Depends(get_db
 
 
 @router.post("/orders/{order_id}/payment-update")
-def record_payment_update(order_id: int, form: PaymentUpdateWrite, db: Session = Depends(get_db)):
+def record_payment_update(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
     """Add a later payment. The original paid amount stays as it was saved."""
     order = saved_order(db, order_id)
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
     add_payment_update(db, order, form.amount)
     order.updated_at = datetime.now(timezone.utc)
-    db.commit()
+    record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
     return order_payload(load_order(db, order.id), include_admin_notes=True)
+
+
+class RevisionLine(BaseModel):
+    material_id: int
+    quantity: int = Field(ge=1)
+
+
+class RevisionWrite(BaseModel):
+    kind: str
+    note: str = ""
+    items: list[RevisionLine]
+    address: str | None = None
+    city: str | None = None
+    municipality: str | None = None
+    delivery_mode_id: int | None = None
+    payment_mode_id: int | None = None
+
+
+class FulfillmentWrite(BaseModel):
+    fulfillment_status: str
+
+
+@router.post("/orders/{order_id}/revision")
+def save_order_revision(
+    order_id: int,
+    form: RevisionWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Save an update or a return. The first saved order stays as it is."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    save_revision(db, order, form.kind, form, user)
+    return order_detail(db, load_order(db, order.id))
+
+
+@router.patch("/orders/{order_id}/fulfillment")
+def save_fulfillment(
+    order_id: int,
+    form: FulfillmentWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    set_fulfillment(db, order, form.fulfillment_status, user)
+    return order_detail(db, load_order(db, order.id))
 
 
 def edit_saved(order, form: AdminOrderWrite, db: Session, seller: User):
@@ -263,7 +346,12 @@ def edit_sales_order(
     order = saved_order(db, order_id)
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
-    return order_payload(edit_saved(order, form, db, seller), include_admin_notes=True)
+    require_open(order)
+    before = snapshot_from_order(order)
+    updated = edit_saved(order, form, db, seller)
+    after = snapshot_from_order(updated)
+    record_event(db, updated, "edit", change_summary(before, after), seller)
+    return order_detail(db, load_order(db, updated.id))
 
 
 @router.get("/quotations/{order_id}")
@@ -293,7 +381,7 @@ def admin_delivery_receipt(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no delivery receipt.")
     filename = f"{order.order_number}-delivery-receipt.pdf"
-    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=True))
+    return pdf_download(filename, delivery_receipt_pdf(order, include_admin_notes=True, terms=term_lines(db)))
 
 
 @router.get("/orders/{order_id}/updated-receipt.pdf")
@@ -302,7 +390,7 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
-    return pdf_download(filename, updated_receipt_pdf(order, include_admin_notes=True))
+    return pdf_download(filename, updated_receipt_pdf(order, include_admin_notes=True, terms=term_lines(db)))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")
@@ -311,7 +399,7 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no purchase order.")
     filename = f"{order.order_number}-purchase-order.pdf"
-    return pdf_download(filename, purchase_order_pdf(order))
+    return pdf_download(filename, purchase_order_pdf(order, terms=term_lines(db)))
 
 
 @router.get("/quotations/{order_id}/quotation.pdf")
@@ -320,7 +408,7 @@ def admin_quotation_pdf(order_id: int, db: Session = Depends(get_db)):
     if order.kind != "quotation":
         raise HTTPException(status_code=404, detail="This document is only for a quotation.")
     filename = f"{order.order_number}-quotation.pdf"
-    return pdf_download(filename, quotation_pdf(order, include_admin_notes=True))
+    return pdf_download(filename, quotation_pdf(order, include_admin_notes=True, terms=term_lines(db)))
 
 
 @router.get("/orders/{order_id}/sales-order.pdf")
@@ -329,4 +417,22 @@ def admin_sales_order_pdf(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no sales order.")
     filename = f"{order.order_number}-sales-order.pdf"
-    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=True))
+    return pdf_download(filename, sales_order_pdf(order, include_admin_notes=True, terms=term_lines(db)))
+
+
+@router.get("/orders/{order_id}/updated-order.pdf")
+def admin_updated_order(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    filename = f"{order.order_number}-updated-order.pdf"
+    return pdf_download(filename, updated_order_pdf(order, latest_working(db, order), term_lines(db)))
+
+
+@router.get("/orders/{order_id}/history-order.pdf")
+def admin_history_order(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    filename = f"{order.order_number}-history-order.pdf"
+    return pdf_download(filename, history_order_pdf(order, history_payload(db, order.id), term_lines(db)))

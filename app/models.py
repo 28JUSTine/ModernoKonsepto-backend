@@ -234,6 +234,10 @@ class SalesOrder(Base):
     # Written by an admin. Buyers do not receive this, and it is left off their receipt.
     admin_notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="new")
+    # Ongoing, complete, or cancelled. Separate from paid, partial, and not paid.
+    fulfillment_status: Mapped[str] = mapped_column(String(20), default="ongoing")
+    # A cancelled DR is closed and cannot be edited.
+    closed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -244,6 +248,7 @@ class SalesOrder(Base):
     delivery_mode: Mapped[DeliveryMode | None] = relationship()
     items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
     payments: Mapped[list["OrderPayment"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+    events: Mapped[list["OrderEvent"]] = relationship(back_populates="order", cascade="all, delete-orphan")
 
 
 class OrderPayment(Base):
@@ -274,6 +279,81 @@ class SalesOrderItem(Base):
     order: Mapped[SalesOrder] = relationship(back_populates="items")
     material: Mapped[Material] = relationship(foreign_keys=[material_id])
     alternate_material: Mapped[Material | None] = relationship(foreign_keys=[alternate_material_id])
+
+
+class OrderEvent(Base):
+    """One saved change on a DR: an edit, an update, a return, a payment, or a status change."""
+
+    __tablename__ = "order_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sales_order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    actor_name: Mapped[str] = mapped_column(String(120), default="")
+
+    order: Mapped[SalesOrder] = relationship(back_populates="events")
+
+
+class DocumentSetting(Base):
+    """The terms printed on sales documents. Reports leave them off."""
+
+    __tablename__ = "document_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    terms: Mapped[str] = mapped_column(Text, default="")
+
+
+class StoreLocation(Base):
+    """A shop on the public store locator. Staff can add, change, and remove these."""
+
+    __tablename__ = "store_locations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(160))
+    branch_label: Mapped[str] = mapped_column(String(80), default="")
+    address: Mapped[str] = mapped_column(String(300), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    hours: Mapped[str] = mapped_column(String(160), default="")
+    map_url: Mapped[str] = mapped_column(String(300), default="")
+    map_query: Mapped[str] = mapped_column(String(160), default="")
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class PortfolioProject(Base):
+    """A finished job shown on the portfolio page."""
+
+    __tablename__ = "portfolio_projects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text, default="")
+    location: Mapped[str] = mapped_column(String(120), default="")
+    sector: Mapped[str] = mapped_column(String(80), default="")
+    year: Mapped[str] = mapped_column(String(10), default="")
+    image_url: Mapped[str] = mapped_column(String(300), default="")
+    sort_order: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    materials: Mapped[list["PortfolioMaterial"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
+class PortfolioMaterial(Base):
+    """A catalog material used on a portfolio project. Accessories come from that material."""
+
+    __tablename__ = "portfolio_materials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("portfolio_projects.id", ondelete="CASCADE"), index=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+
+    project: Mapped[PortfolioProject] = relationship(back_populates="materials")
+    material: Mapped[Material] = relationship()
 
 
 class AccessRole(Base):

@@ -16,9 +16,11 @@ from .access import (
     ensure_balance_task,
     ensure_material_view,
     ensure_partnership_view,
+    ensure_portfolio_update,
     ensure_quotation_tasks,
     ensure_roles,
 )
+from .content import seed_document_content
 from .catalog_import import apply_catalog
 from .config import ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD
 from .models import DeliveryMode, DiscountType, PageName, PaymentMode, User
@@ -94,6 +96,8 @@ def seed(db: Session) -> None:
     ensure_balance_task(db)
     ensure_material_view(db)
     ensure_partnership_view(db)
+    ensure_portfolio_update(db)
+    seed_document_content(db)
     apply_catalog(db)
 
     if db.scalar(select(func.count()).select_from(DeliveryMode)) == 0:

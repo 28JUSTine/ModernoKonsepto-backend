@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..documents import combined_purchase_pdf
+from ..terms import term_lines
 from ..purchasing import PurchaseChoice, collect_purchase, extra_lines, purchase_choices
 from ..reports import checked_filters
 from ..security import require_role
@@ -110,7 +111,7 @@ def purchase_order_download(
         extra_qty,
     )
     return Response(
-        content=combined_purchase_pdf(collection, notes),
+        content=combined_purchase_pdf(collection, notes, term_lines(db)),
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="purchase-order.pdf"'},
     )
