@@ -470,8 +470,8 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    include_payments = latest_revision(db, order, "return") is None
-    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=include_payments))
+    show_latest_status = latest_revision(db, order, "return") is None
+    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=show_latest_status, include_status=show_latest_status))
 
 
 @router.get("/orders/{order_id}/updated-sales-order.pdf")
@@ -481,8 +481,8 @@ def admin_updated_sales_order(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no sales order.")
     filename = f"{order.order_number}-updated-sales-order.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    include_payments = latest_revision(db, order, "return") is None
-    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=include_payments))
+    show_latest_status = latest_revision(db, order, "return") is None
+    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=show_latest_status, include_status=show_latest_status))
 
 
 @router.get("/orders/{order_id}/return-exchange.pdf")
