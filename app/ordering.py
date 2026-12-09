@@ -343,13 +343,6 @@ def require_buyer(db: Session, buyer_id: int) -> User:
     return buyer
 
 
-def material_by_slug(db: Session, slug: str) -> Material:
-    material = db.scalar(select(Material).where(Material.slug == slug))
-    if not material:
-        raise HTTPException(status_code=422, detail="That material was not found.")
-    return material
-
-
 def line_items(db: Session, lines: list[tuple]) -> list[SalesOrderItem]:
     """One row per material. If the same material is listed twice, the quantities are added."""
     combined: dict[int, tuple[int, int | None]] = {}
