@@ -763,6 +763,7 @@ def order_payload(order: SalesOrder, include_admin_notes: bool = False) -> dict:
         },
         "seller_name": order.seller.name if order.seller else None,
         "page_name": order.page_name.name if order.page_name else None,
+        "page_logo": order.page_name.logo_url if order.page_name and order.page_name.logo_url else None,
         "page_name_id": order.page_name_id,
         "customer_name": order.customer_name or (order.buyer.name if order.buyer else ""),
         "kind": order.kind or "order",

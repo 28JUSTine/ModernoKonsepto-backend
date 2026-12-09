@@ -8,6 +8,11 @@ stay the same. Notes are whatever was typed for that download.
 from pathlib import Path
 
 from fpdf import FPDF
+from sqlalchemy import func, select
+
+from .config import MEDIA_DIR
+from .database import SessionLocal
+from .models import PageName
 
 BRAND_DIR = Path(__file__).resolve().parent / "assets"
 
@@ -36,8 +41,43 @@ def pdf_text(value) -> str:
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
+def logo_file(logo_url: str | None) -> Path | None:
+    """The uploaded logo on disk. Only files under the media folder are accepted."""
+    prefix = "/media/"
+    if not logo_url or not logo_url.startswith(prefix):
+        return None
+    relative = logo_url[len(prefix):]
+    if not relative or ".." in relative or relative.startswith(("/","\\")):
+        return None
+    path = (MEDIA_DIR / relative).resolve()
+    root = MEDIA_DIR.resolve()
+    if path != root and root not in path.parents:
+        return None
+    if path.is_file():
+        return path
+    return None
+
+
+def uploaded_logo(page_name: str | None) -> Path | None:
+    """The logo saved on that page, when one has been uploaded."""
+    name = (page_name or "").strip()
+    if not name:
+        return None
+    db = SessionLocal()
+    try:
+        row = db.scalar(select(PageName).where(func.lower(PageName.name) == name.casefold()))
+    finally:
+        db.close()
+    if row is None:
+        return None
+    return logo_file(row.logo_url)
+
+
 def brand_logo(page_name: str | None) -> Path | None:
-    """The brand file for the chosen page. Unknown pages have no logo."""
+    """The logo for the chosen page. An uploaded logo wins. Otherwise the built-in brand file is used."""
+    stored = uploaded_logo(page_name)
+    if stored is not None:
+        return stored
     value = (page_name or "").lower()
     if "inno" in value:
         filename = "inno-wood.png"

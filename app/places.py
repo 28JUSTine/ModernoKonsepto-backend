@@ -210,6 +210,7 @@ def _rows(pages: list[PageName], point: tuple[float, float] | None) -> list[dict
             "name": page.name,
             "city": page.city or "",
             "messenger_url": page.messenger_url or "",
+            "logo_url": page.logo_url or "",
             "distance_km": distance,
         })
     return rows
