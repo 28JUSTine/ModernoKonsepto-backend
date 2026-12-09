@@ -255,6 +255,26 @@ def add_payment_update(db: Session, order: SalesOrder, amount: Decimal) -> None:
     settle_balance(order)
 
 
+def add_updated_payment(db: Session, order: SalesOrder, items: list[dict] | None, amount: Decimal) -> None:
+    """A later payment toward the updated materials. The first paid amount stays as it was saved."""
+    bill = revised_bill(order, items)
+    owed = Decimal("0.00") if bill["balance"] is None else Decimal(str(bill["balance"]))
+    if owed <= 0:
+        raise HTTPException(status_code=422, detail="The updated materials have no balance left.")
+    paid = Decimal(amount).quantize(Decimal("0.01"))
+    if paid <= 0:
+        raise HTTPException(status_code=422, detail="Enter the amount received.")
+    if paid > owed:
+        raise HTTPException(status_code=422, detail="The payment cannot be more than the balance left on the updated materials.")
+    update = OrderPayment(amount=paid, created_at=datetime.now(timezone.utc))
+    order.payments.append(update)
+    db.add(update)
+    if order.balance is not None and Decimal(order.balance) > 0:
+        remaining = (Decimal(order.balance) - paid).quantize(Decimal("0.01"))
+        order.balance = None if remaining <= 0 else remaining
+        order.payment_status = payment_status_for(order.balance, order_total(order))
+
+
 def require_payment_mode(db: Session, mode_id: int) -> PaymentMode:
     mode = db.get(PaymentMode, mode_id)
     if not mode or not mode.active:

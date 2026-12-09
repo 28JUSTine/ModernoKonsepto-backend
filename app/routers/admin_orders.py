@@ -44,6 +44,7 @@ from ..ordering import (
     buyer_for_account,
     order_payload,
     add_payment_update,
+    add_updated_payment,
     apply_paid_amount,
     require_delivery_mode,
     require_page_name,
@@ -283,6 +284,27 @@ def record_payment_update(
     order.updated_at = datetime.now(timezone.utc)
     record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
     return order_payload(load_order(db, order.id), include_admin_notes=True)
+
+
+@router.post("/orders/{order_id}/updated-payment")
+def record_updated_payment(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Pay the balance left on the updated materials. The first paid amount stays as it was saved."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "update")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save an update before paying the updated materials.")
+    add_updated_payment(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
 
 
 @router.post("/orders/{order_id}/amount-returned")
