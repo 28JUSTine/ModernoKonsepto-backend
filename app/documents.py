@@ -247,13 +247,14 @@ def write_price_columns(pdf: FPDF, order: SalesOrder, lines: list[tuple[str, str
     pdf.set_xy(pdf.l_margin, y)
 
 
-def write_net_total(pdf: FPDF, order: SalesOrder, show_status: bool = True) -> None:
+def write_net_total(pdf: FPDF, order: SalesOrder, show_status: bool = True, lines: list[tuple[str, str]] | None = None) -> None:
     """The sales order shows the net total, the paid amount, and the balance on the right."""
     line = 6
     pdf.ln(2)
     y = pdf.get_y()
     origin = block_start(pdf, 1)
-    for label, amount in original_payment_lines(order, show_status=show_status):
+    chosen = lines if lines is not None else original_payment_lines(order, show_status=show_status)
+    for label, amount in chosen:
         write_amount_pair(pdf, origin, y, label, amount, line)
         y += line
     pdf.set_xy(pdf.l_margin, y)
@@ -323,10 +324,109 @@ def delivery_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False, t
     return finish(pdf)
 
 
-def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
-    """The same receipt, with later payments, the balance left, and the current status."""
+def _same_money(left, right) -> bool:
+    return Decimal(str(left or 0)).quantize(Decimal("0.01")) == Decimal(str(right or 0)).quantize(Decimal("0.01"))
+
+
+def changed_snapshot_lines(order: SalesOrder, latest: list[dict] | None) -> list[dict]:
+    """Lines a return changed: a new material, a new quantity, or a material that was taken off."""
+    latest = latest or []
+    saved = {item.material_id: item for item in order.items}
+    rows = []
+    seen = set()
+    for item in latest:
+        material_id = item.get("material_id")
+        seen.add(material_id)
+        earlier = saved.get(material_id)
+        if earlier is None or earlier.quantity != item.get("quantity") or not _same_money(earlier.unit_price, item.get("unit_price")):
+            rows.append(item)
+    for material_id, earlier in saved.items():
+        if material_id in seen:
+            continue
+        rows.append({
+            "material_id": material_id,
+            "name": material_label(earlier.material),
+            "quantity": 0,
+            "unit_price": float(earlier.unit_price),
+            "warehouse": earlier.material.warehouse or "",
+            "internal_code": earlier.material.internal_code or "",
+        })
+    return rows
+
+
+def write_revision_materials(pdf: FPDF, order: SalesOrder, items: list[dict] | None, heading: str, compared_with: list[dict] | None = None) -> None:
+    """One staff table: the first quantity, the latest quantity, and a higher or lower price."""
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, heading, new_x="LMARGIN", new_y="NEXT")
+    items = items or []
+    if not items:
+        pdf.set_font("Helvetica", size=9)
+        pdf.multi_cell(0, 5, "None saved.", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+        return
+    original = {
+        item.material_id: {
+            "material_id": item.material_id,
+            "name": material_label(item.material),
+            "quantity": item.quantity,
+            "unit_price": float(item.unit_price),
+        }
+        for item in order.items
+    }
+    source = compared_with if compared_with is not None else items
+    usable = content_width(pdf)
+    rows = []
+    for item in items:
+        amount = Decimal(str(item.get("quantity") or 0)) * Decimal(str(item.get("unit_price") or 0))
+        earlier = original.get(item.get("material_id"))
+        quote = line_price_quote(list(original.values()), source, item)
+        name = item.get("name") or "-"
+        if quote:
+            name = f"{name} ({quote})"
+        rows.append([
+            name,
+            item.get("warehouse") or "-",
+            item.get("internal_code") or "-",
+            str(earlier["quantity"]) if earlier else "-",
+            str(item.get("quantity")),
+            pesos(item.get("unit_price")),
+            pesos(amount),
+        ])
+    write_wrapped_table(
+        pdf,
+        ["Material", "Warehouse", "Internal code", "Qty", "Updated qty", "Unit price", "Amount"],
+        rows,
+        [usable * 0.24, usable * 0.10, usable * 0.22, usable * 0.08, usable * 0.10, usable * 0.13, usable * 0.13],
+    )
+    pdf.ln(3)
+
+
+def write_latest_bill(pdf: FPDF, order: SalesOrder) -> None:
+    """The fees, the balance left after later payments, and each payment update."""
+    write_price_columns(pdf, order, current_payment_lines(order))
+    write_payment_updates(pdf, order)
+
+
+def updated_sales_order_pdf(order: SalesOrder, update_items: list[dict] | None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
+    """The updated materials, then the latest bill and payments."""
     pdf = LetterheadPDF(
-        "Updated Receipt",
+        "Updated Sales Order",
+        printed_notes(order, include_admin_notes),
+        page_name=page_on_order(order),
+        labeled_notes=True,
+        term_lines=terms,
+    )
+    write_info_rows(pdf, receipt_details(order))
+    pdf.ln(3)
+    write_revision_materials(pdf, order, update_items, "Updated materials")
+    write_latest_bill(pdf, order)
+    return finish(pdf)
+
+
+def updated_receipt_pdf(order: SalesOrder, update_items: list[dict] | None = None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
+    """Updated delivery receipt: the updated materials, the latest bill, and later payments."""
+    pdf = LetterheadPDF(
+        "Updated Delivery Receipt",
         printed_notes(order, include_admin_notes),
         page_name=page_on_order(order),
         labeled_notes=True,
@@ -337,9 +437,35 @@ def updated_receipt_pdf(order: SalesOrder, include_admin_notes: bool = False, te
     pdf.set_font("Helvetica", size=9)
     pdf.multi_cell(0, 5, pdf_text(order.payment_mode.details), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
+    write_revision_materials(pdf, order, update_items, "Updated materials")
+    write_latest_bill(pdf, order)
+    return finish(pdf)
+
+
+def return_exchange_pdf(order: SalesOrder, update_items: list[dict] | None, return_items: list[dict] | None, include_admin_notes: bool = False, terms: list[str] | None = None) -> bytes:
+    """The first materials, the updated materials, and the return or exchange."""
+    pdf = LetterheadPDF(
+        "Return and Exchange Receipt",
+        printed_notes(order, include_admin_notes),
+        page_name=page_on_order(order),
+        labeled_notes=True,
+        term_lines=terms,
+    )
+    write_info_rows(pdf, receipt_details(order))
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, "Materials", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
     write_material_table(pdf, order, include_prices=True, include_staff=include_admin_notes)
-    write_price_columns(pdf, order, current_payment_lines(order))
-    write_payment_updates(pdf, order)
+    pdf.ln(3)
+    write_revision_materials(pdf, order, update_items, "Updated materials")
+    write_revision_materials(
+        pdf,
+        order,
+        changed_snapshot_lines(order, return_items),
+        "Return / exchange",
+        compared_with=return_items or [],
+    )
     return finish(pdf)
 
 

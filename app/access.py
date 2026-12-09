@@ -194,7 +194,7 @@ def permission_for(path: str, method: str) -> str | None:
             return "orders.update"
         if rest.endswith("/fulfillment") and method == "PATCH":
             return "orders.update"
-        if rest.endswith("/updated-order.pdf") or rest.endswith("/history-order.pdf"):
+        if rest.endswith(("/updated-order.pdf", "/history-order.pdf", "/updated-sales-order.pdf", "/return-exchange.pdf")):
             return "orders.update" if method == "GET" else None
         if rest.endswith("/balance") and method == "PATCH":
             return "orders.balance"

@@ -18,9 +18,11 @@ from ..documents import (
     history_order_pdf,
     purchase_order_pdf,
     quotation_pdf,
+    return_exchange_pdf,
     sales_order_pdf,
     updated_order_pdf,
     updated_receipt_pdf,
+    updated_sales_order_pdf,
 )
 from ..order_history import (
     change_summary,
@@ -393,7 +395,29 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
-    return pdf_download(filename, updated_receipt_pdf(order, include_admin_notes=True, terms=term_lines(db)))
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db)))
+
+
+@router.get("/orders/{order_id}/updated-sales-order.pdf")
+def admin_updated_sales_order(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no sales order.")
+    filename = f"{order.order_number}-updated-sales-order.pdf"
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db)))
+
+
+@router.get("/orders/{order_id}/return-exchange.pdf")
+def admin_return_exchange(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no receipt.")
+    filename = f"{order.order_number}-return-exchange.pdf"
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return_items = (latest_revision(db, order, "return") or {}).get("items") or []
+    return pdf_download(filename, return_exchange_pdf(order, update_items, return_items, include_admin_notes=True, terms=term_lines(db)))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")
