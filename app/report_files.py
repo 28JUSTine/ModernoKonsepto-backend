@@ -17,12 +17,14 @@ SALES_COLUMNS = [
     ("page_name", "Page"),
     ("payment_mode", "Payment"),
     ("payment_status", "Payment status"),
+    ("order_status", "Status"),
     ("materials", "Materials"),
     ("goods_total", "Items"),
     ("delivery_fee", "Delivery fee"),
     ("total", "Total"),
     ("paid_amount", "Paid amount"),
     ("payment_updates", "Payment updates"),
+    ("amount_returned", "Amount returned"),
     ("balance", "Balance"),
 ]
 
@@ -31,7 +33,7 @@ ACCOUNTING_COLUMNS = SALES_COLUMNS + [
     ("margin", "Margin"),
 ]
 
-MONEY_KEYS = {"goods_total", "delivery_fee", "total", "paid_amount", "balance", "cost_total", "margin"}
+MONEY_KEYS = {"goods_total", "delivery_fee", "total", "paid_amount", "balance", "cost_total", "margin", "amount_returned"}
 
 
 def columns_for(kind: str) -> list[tuple[str, str]]:
@@ -95,6 +97,7 @@ def excel_file(report: dict, notes: str = "") -> bytes:
     sheet.append(["Total", totals["total"]])
     sheet.append(["Paid amount", totals["paid_amount"]])
     sheet.append(["Payment updates", totals["payment_updates"]])
+    sheet.append(["Amount returned", totals.get("amount_returned")])
     sheet.append(["Balance", totals["balance"]])
     if report["kind"] == "accounting":
         sheet.append(["Cost of goods", totals["cost_total"]])
@@ -140,6 +143,7 @@ def pdf_file(report: dict, notes: str = "") -> bytes:
     pdf.cell(0, 6, f"Total: {pesos(totals['total'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Paid amount: {pesos(totals['paid_amount'])}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Payment updates: {pesos(totals['payment_updates'])}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Amount returned: {pesos(totals.get('amount_returned') or 0)}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Balance: {pesos(totals['balance'])}", new_x="LMARGIN", new_y="NEXT")
     if report["kind"] == "accounting":
         cost = "Not complete" if totals["cost_total"] is None else pesos(totals["cost_total"])

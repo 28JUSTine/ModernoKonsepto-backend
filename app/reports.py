@@ -10,11 +10,12 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .access import seller_slugs
-from .models import PageName, PaymentMode, User
-from .ordering import goods_total, list_orders, material_label, order_total
+from .models import Material, OrderEvent, PageName, PaymentMode, User
+from .ordering import current_order_lines, goods_total, latest_order_figures, list_orders, order_total, refunds_total, revised_bill
 from .serialize import money
 
 PH_TIME = timezone(timedelta(hours=8))
@@ -150,26 +151,27 @@ def matches(order, filters: ReportFilters) -> bool:
     return True
 
 
-def order_cost(order) -> Decimal | None:
-    """Current cost of the goods. None when any material still has a blank cost."""
+def order_cost(lines: list[dict], costs: dict) -> Decimal | None:
+    """Current cost of the latest goods. None when any material still has a blank cost."""
     total = Decimal("0.00")
-    for item in order.items:
-        if item.material.cost is None:
+    for item in lines:
+        cost = costs.get(item.get("material_id"))
+        if cost is None:
             return None
-        total += Decimal(item.quantity) * Decimal(item.material.cost)
+        total += Decimal(str(item.get("quantity") or 0)) * Decimal(cost)
     return total.quantize(Decimal("0.01"))
 
 
-def materials_text(order) -> str:
-    """Shade, warehouse, and internal code for each line. Reports are staff copies."""
-    lines = []
-    for item in order.items:
-        warehouse = item.material.warehouse or "-"
-        code = item.material.internal_code or "-"
-        lines.append(f"{item.quantity} x {material_label(item.material)} ({warehouse} / {code})")
-    if not lines:
+def materials_text(lines: list[dict]) -> str:
+    """Shade, warehouse, and internal code for each latest line. Reports are staff copies."""
+    written = []
+    for item in lines:
+        warehouse = item.get("warehouse") or "-"
+        code = item.get("internal_code") or "-"
+        written.append(f"{item.get('quantity')} x {item.get('name') or '-'} ({warehouse} / {code})")
+    if not written:
         return "-"
-    return "; ".join(lines)
+    return "; ".join(written)
 
 
 def updates_text(order) -> str:
@@ -193,30 +195,57 @@ def payment_label(status: str) -> str:
     return "Not Paid"
 
 
-def base_row(order) -> dict:
-    goods = goods_total(order)
+def shown_amount(value) -> float:
+    if value is None:
+        return 0.0
+    return float(value)
+
+
+def fulfillment_label(order) -> str:
+    labels = {"ongoing": "Ongoing", "complete": "Complete", "cancelled": "Cancelled"}
+    return labels.get(order.fulfillment_status or "ongoing", "Ongoing")
+
+
+def base_row(order, lines: list[dict], figure: dict | None) -> dict:
+    """The same total, paid amount, balance, and payment status as the orders list."""
+    if figure is None:
+        goods = money(goods_total(order))
+        total = money(order_total(order))
+        balance = shown_amount(order.balance)
+        status = order.payment_status
+        paid = None if order.paid_amount is None else money(order.paid_amount)
+    else:
+        bill = revised_bill(order, lines)
+        goods = bill["goods_total"]
+        total = figure["total"]
+        balance = shown_amount(figure["balance"])
+        status = figure["payment_status"]
+        paid = figure["paid_amount"]
     return {
+        "id": order.id,
         "date": sold_on(order.created_at).isoformat(),
         "order_number": order.order_number,
         "buyer_name": order.customer_name or (order.buyer.name if order.buyer else "Customer"),
         "seller_name": order.seller.name if order.seller else "Not assigned",
         "page_name": order.page_name.name if order.page_name else "Not assigned",
         "payment_mode": order.payment_mode.name,
-        "payment_status": payment_label(order.payment_status),
-        "materials": materials_text(order),
-        "goods_total": money(goods),
+        "payment_status": payment_label(status),
+        "order_status": fulfillment_label(order),
+        "materials": materials_text(lines),
+        "goods_total": goods,
         "delivery_fee": money(order.delivery_fee),
-        "total": money(order_total(order)),
-        "paid_amount": None if order.paid_amount is None else money(order.paid_amount),
+        "total": total,
+        "paid_amount": paid,
         "payment_updates": updates_text(order),
         "payment_update_total": money(sum((Decimal(row.amount) for row in order.payments), Decimal("0.00"))),
-        "balance": money(Decimal("0.00") if order.balance is None else order.balance),
+        "amount_returned": money(refunds_total(order)),
+        "balance": balance,
     }
 
 
-def accounting_row(order) -> dict:
-    row = base_row(order)
-    cost = order_cost(order)
+def accounting_row(order, lines: list[dict], figure: dict | None, costs: dict) -> dict:
+    row = base_row(order, lines, figure)
+    cost = order_cost(lines, costs)
     row["cost_total"] = money(cost)
     if cost is None:
         row["margin"] = None
@@ -232,6 +261,7 @@ def report_totals(rows: list[dict], accounting: bool) -> dict:
     paid = sum((Decimal(str(row["paid_amount"] or 0)) for row in rows), Decimal("0.00"))
     owed = sum((Decimal(str(row["balance"] or 0)) for row in rows), Decimal("0.00"))
     updates = sum((Decimal(str(row["payment_update_total"] or 0)) for row in rows), Decimal("0.00"))
+    returned = sum((Decimal(str(row.get("amount_returned") or 0)) for row in rows), Decimal("0.00"))
     totals = {
         "order_count": len(rows),
         "goods_total": money(goods),
@@ -239,6 +269,7 @@ def report_totals(rows: list[dict], accounting: bool) -> dict:
         "total": money(grand),
         "paid_amount": money(paid),
         "payment_updates": money(updates),
+        "amount_returned": money(returned),
         "balance": money(owed),
     }
     if not accounting:
@@ -253,13 +284,54 @@ def report_totals(rows: list[dict], accounting: bool) -> dict:
     return totals
 
 
+def revision_events(db: Session, order_ids: list[int]) -> dict[int, list]:
+    """Update and return events for these orders, oldest first."""
+    if not order_ids:
+        return {}
+    found = db.scalars(
+        select(OrderEvent)
+        .where(OrderEvent.sales_order_id.in_(order_ids), OrderEvent.kind.in_(("update", "return")))
+        .order_by(OrderEvent.created_at, OrderEvent.id)
+    ).all()
+    grouped: dict[int, list] = {}
+    for event in found:
+        grouped.setdefault(event.sales_order_id, []).append(event)
+    return grouped
+
+
+def material_costs(db: Session, lines_by_order: dict[int, list[dict]], orders) -> dict:
+    """Cost by material. A line added in an exchange is included even when it was not on the first order."""
+    costs = {}
+    for order in orders:
+        for item in order.items:
+            costs[item.material_id] = item.material.cost
+    missing = set()
+    for lines in lines_by_order.values():
+        for line in lines:
+            material_id = line.get("material_id")
+            if material_id not in costs:
+                missing.add(material_id)
+    if missing:
+        for material in db.scalars(select(Material).where(Material.id.in_(missing))):
+            costs[material.id] = material.cost
+    return costs
+
+
 def build_report(db: Session, kind: str, filters: ReportFilters) -> dict:
     accounting = kind == "accounting"
+    orders = [order for order in list_orders(db) if matches(order, filters)]
+    events = revision_events(db, [order.id for order in orders])
+    figures = latest_order_figures(db, orders)
+    lines_by_order = {order.id: current_order_lines(order, events.get(order.id, [])) for order in orders}
+    costs = material_costs(db, lines_by_order, orders) if accounting else {}
     rows = []
-    for order in list_orders(db):
-        if not matches(order, filters):
-            continue
-        rows.append(accounting_row(order) if accounting else base_row(order))
+    for order in orders:
+        lines = lines_by_order[order.id]
+        figure = figures.get(order.id)
+        if accounting:
+            rows.append(accounting_row(order, lines, figure, costs))
+        else:
+            rows.append(base_row(order, lines, figure))
     rows.sort(key=lambda row: (row["date"], row["order_number"]), reverse=True)
     report = {
         "kind": kind,

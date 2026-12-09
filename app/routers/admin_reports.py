@@ -1,6 +1,7 @@
 """Admin-only sales and accounting reports. A buyer token is rejected."""
 
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -8,12 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..documents import order_report_pdf
 from ..models import PageName, PaymentMode, User
+from ..order_history import history_payload, latest_revision
+from ..ordering import current_order_lines, latest_order_figures, load_order
 from ..report_files import excel_file, pdf_file
-from ..reports import build_report, checked_filters
+from ..reports import base_row, build_report, checked_filters, material_costs, order_cost, revision_events
 from ..access import seller_slugs
 from ..paging import PAGE_SIZE, clean_page
 from ..security import require_role
+from ..terms import term_lines
 
 router = APIRouter(prefix="/api/admin", tags=["admin-reports"], dependencies=[Depends(require_role)])
 
@@ -114,6 +119,44 @@ def download_excel(
     filename = f"{kind}-report.xlsx"
     media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     return file_response(filename, excel_file(report, notes), media_type)
+
+
+@router.get("/reports/{kind}/orders/{order_id}/report.pdf")
+def download_order_report(kind: str, order_id: int, db: Session = Depends(get_db)):
+    """One order, with the latest materials, the bills, and the full history."""
+    if kind not in {"sales", "accounting"}:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    order = load_order(db, order_id)
+    if order is None or (order.kind or "order") == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    events = revision_events(db, [order.id]).get(order.id, [])
+    lines = current_order_lines(order, events)
+    summary = base_row(order, lines, latest_order_figures(db, [order]).get(order.id))
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return_items = (latest_revision(db, order, "return") or {}).get("items") or []
+    cost_total = None
+    margin = None
+    if kind == "accounting":
+        costs = material_costs(db, {order.id: lines}, [order])
+        cost_total = order_cost(lines, costs)
+        if cost_total is not None:
+            goods = sum(
+                (Decimal(str(line.get("quantity") or 0)) * Decimal(str(line.get("unit_price") or 0)) for line in lines),
+                Decimal("0.00"),
+            )
+            margin = (goods - cost_total).quantize(Decimal("0.01"))
+    content = order_report_pdf(
+        order,
+        history_payload(db, order.id),
+        update_items or None,
+        return_items or None,
+        summary=summary,
+        accounting=kind == "accounting",
+        cost_total=cost_total,
+        margin=margin,
+        terms=term_lines(db),
+    )
+    return file_response(f"{order.order_number}-report.pdf", content, "application/pdf")
 
 
 @router.get("/reports/{kind}/pdf")

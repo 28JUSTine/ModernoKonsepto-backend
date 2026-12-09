@@ -194,11 +194,17 @@ def permission_for(path: str, method: str) -> str | None:
             return "orders.update"
         if rest.endswith("/fulfillment") and method == "PATCH":
             return "orders.update"
-        if rest.endswith("/updated-order.pdf") or rest.endswith("/history-order.pdf"):
+        if rest.endswith(("/updated-order.pdf", "/history-order.pdf", "/updated-sales-order.pdf", "/return-exchange.pdf")):
             return "orders.update" if method == "GET" else None
         if rest.endswith("/balance") and method == "PATCH":
             return "orders.balance"
         if rest.endswith("/payment-update") and method == "POST":
+            return "orders.balance"
+        if rest.endswith("/updated-payment") and method == "POST":
+            return "orders.balance"
+        if rest.endswith("/return-payment") and method == "POST":
+            return "orders.balance"
+        if rest.endswith("/amount-returned") and method == "POST":
             return "orders.balance"
         if rest.endswith("/updated-receipt.pdf") and method == "GET":
             return "orders.update"

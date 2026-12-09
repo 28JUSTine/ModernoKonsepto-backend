@@ -248,6 +248,7 @@ class SalesOrder(Base):
     delivery_mode: Mapped[DeliveryMode | None] = relationship()
     items: Mapped[list["SalesOrderItem"]] = relationship(back_populates="order")
     payments: Mapped[list["OrderPayment"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+    refunds: Mapped[list["OrderRefund"]] = relationship(back_populates="order", cascade="all, delete-orphan")
     events: Mapped[list["OrderEvent"]] = relationship(back_populates="order", cascade="all, delete-orphan")
 
 
@@ -262,6 +263,19 @@ class OrderPayment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     order: Mapped[SalesOrder] = relationship(back_populates="payments")
+
+
+class OrderRefund(Base):
+    """Money given back to the buyer after a return, once they had already paid."""
+
+    __tablename__ = "order_refunds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sales_order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    order: Mapped[SalesOrder] = relationship(back_populates="refunds")
 
 
 class SalesOrderItem(Base):

@@ -18,20 +18,26 @@ from ..documents import (
     history_order_pdf,
     purchase_order_pdf,
     quotation_pdf,
+    return_exchange_pdf,
     sales_order_pdf,
     updated_order_pdf,
     updated_receipt_pdf,
+    updated_sales_order_pdf,
 )
 from ..order_history import (
     change_summary,
     history_payload,
+    latest_revision,
+    latest_revision_event,
     latest_working,
+    revision_view,
     record_event,
     require_open,
     save_revision,
     set_fulfillment,
     snapshot_from_order,
 )
+from ..reports import material_costs, revision_events
 from ..terms import term_lines
 from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
@@ -39,12 +45,21 @@ from ..ordering import (
     list_order_page,
     load_order,
     buyer_for_account,
+    current_order_lines,
+    latest_order_figures,
     order_payload,
     add_payment_update,
+    add_return_payment,
+    add_updated_payment,
     apply_paid_amount,
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
+    payments_after,
+    payments_before,
+    return_settlement,
+    revised_bill,
+    add_return_refund,
     update_order,
 )
 from ..paging import page_result
@@ -181,7 +196,11 @@ def save_fields(form: AdminOrderWrite) -> dict:
 @router.get("/orders")
 def all_orders(db: Session = Depends(get_db), page: int = Query(default=1, ge=1)):
     rows, total = list_order_page(db, page, kind="order")
-    return page_result([order_payload(order, include_admin_notes=True) for order in rows], total, page)
+    payloads = [order_payload(order, include_admin_notes=True) for order in rows]
+    figures = latest_order_figures(db, rows)
+    for payload in payloads:
+        payload.update(figures.get(payload["id"], {}))
+    return page_result(payloads, total, page)
 
 
 @router.get("/quotations")
@@ -235,6 +254,18 @@ def order_detail(db: Session, order) -> dict:
     payload = order_payload(order, include_admin_notes=True)
     payload["history"] = history_payload(db, order.id)
     payload["working"] = latest_working(db, order)
+    update_event = latest_revision_event(db, order, "update")
+    return_event = latest_revision_event(db, order, "return")
+    update_revision = revision_view(update_event)
+    return_revision = revision_view(return_event)
+    payload["update_revision"] = update_revision
+    payload["return_revision"] = return_revision
+    if update_revision:
+        prior = payments_before(order, return_event.created_at) if return_event else None
+        payload["update_bill"] = revised_bill(order, update_revision.get("items"), prior)
+    else:
+        payload["update_bill"] = None
+    payload["return_bill"] = return_settlement(order, (return_revision or {}).get("items")) if return_revision else None
     return payload
 
 
@@ -271,6 +302,69 @@ def record_payment_update(
     order.updated_at = datetime.now(timezone.utc)
     record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
     return order_payload(load_order(db, order.id), include_admin_notes=True)
+
+
+@router.post("/orders/{order_id}/updated-payment")
+def record_updated_payment(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Pay the balance left on the updated materials. The first paid amount stays as it was saved."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "update")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save an update before paying the updated materials.")
+    add_updated_payment(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
+
+
+@router.post("/orders/{order_id}/return-payment")
+def record_return_payment(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Pay the balance left on the return. The first paid amount stays as it was saved."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "return")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save a return before paying the return.")
+    add_return_payment(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "payment", f"Payment update: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
+
+
+@router.post("/orders/{order_id}/amount-returned")
+def record_amount_returned(
+    order_id: int,
+    form: PaymentUpdateWrite,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role),
+):
+    """Record money given back on a return. The button stays until the amount to return is paid."""
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="Order not found.")
+    require_open(order)
+    revision = latest_revision(db, order, "return")
+    if not revision:
+        raise HTTPException(status_code=422, detail="Save a return before recording an amount returned.")
+    add_return_refund(db, order, revision.get("items"), form.amount)
+    order.updated_at = datetime.now(timezone.utc)
+    record_event(db, order, "refund", f"Amount returned: PHP {form.amount}", user)
+    return order_detail(db, saved_order(db, order.id))
 
 
 class RevisionLine(BaseModel):
@@ -347,6 +441,8 @@ def edit_sales_order(
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
     require_open(order)
+    if latest_revision(db, order, "update"):
+        raise HTTPException(status_code=409, detail="This order has an update, so the original order can no longer be changed.")
     before = snapshot_from_order(order)
     updated = edit_saved(order, form, db, seller)
     after = snapshot_from_order(updated)
@@ -390,7 +486,36 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
-    return pdf_download(filename, updated_receipt_pdf(order, include_admin_notes=True, terms=term_lines(db)))
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return_event = latest_revision_event(db, order, "return")
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=True, include_status=return_event is None, payments=earlier))
+
+
+@router.get("/orders/{order_id}/updated-sales-order.pdf")
+def admin_updated_sales_order(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no sales order.")
+    filename = f"{order.order_number}-updated-sales-order.pdf"
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return_event = latest_revision_event(db, order, "return")
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=True, include_status=return_event is None, payments=earlier))
+
+
+@router.get("/orders/{order_id}/return-exchange.pdf")
+def admin_return_exchange(order_id: int, db: Session = Depends(get_db)):
+    order = saved_order(db, order_id)
+    if order.kind == "quotation":
+        raise HTTPException(status_code=404, detail="A quotation has no receipt.")
+    filename = f"{order.order_number}-return-exchange.pdf"
+    update_items = (latest_revision(db, order, "update") or {}).get("items") or []
+    return_event = latest_revision_event(db, order, "return")
+    return_items = (return_event.snapshot.get("items") if return_event else None) or []
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    later = payments_after(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, return_exchange_pdf(order, update_items, return_items, include_admin_notes=True, terms=term_lines(db), earlier_payments=earlier, later_payments=later))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")
@@ -399,7 +524,10 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no purchase order.")
     filename = f"{order.order_number}-purchase-order.pdf"
-    return pdf_download(filename, purchase_order_pdf(order, terms=term_lines(db)))
+    events = revision_events(db, [order.id])
+    lines = current_order_lines(order, events.get(order.id, []))
+    costs = material_costs(db, {order.id: lines}, [order])
+    return pdf_download(filename, purchase_order_pdf(order, terms=term_lines(db), lines=lines, costs=costs))
 
 
 @router.get("/quotations/{order_id}/quotation.pdf")
