@@ -66,12 +66,29 @@ def latest_working(db: Session, order: SalesOrder) -> dict:
     return snapshot_from_order(order)
 
 
-def latest_revision(db: Session, order: SalesOrder, kind: str) -> dict | None:
-    """The newest update, or the newest return. The other kind is left out."""
+def latest_revision_event(db: Session, order: SalesOrder, kind: str):
+    """The newest saved update or return, including when it was saved."""
     for event in reversed(_events(db, order.id)):
         if event.kind == kind and event.snapshot:
-            return event.snapshot
+            return event
     return None
+
+
+def latest_revision(db: Session, order: SalesOrder, kind: str) -> dict | None:
+    """The newest update, or the newest return. The other kind is left out."""
+    event = latest_revision_event(db, order, kind)
+    if event is None:
+        return None
+    return event.snapshot
+
+
+def revision_view(event) -> dict | None:
+    """A copy of the saved revision, with the time it was saved. The stored snapshot is left as it is."""
+    if event is None or not event.snapshot:
+        return None
+    body = dict(event.snapshot)
+    body["saved_at"] = event.created_at.isoformat() if event.created_at else ""
+    return body
 
 
 def history_payload(db: Session, order_id: int) -> list[dict]:

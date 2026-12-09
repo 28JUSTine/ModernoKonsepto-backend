@@ -28,7 +28,9 @@ from ..order_history import (
     change_summary,
     history_payload,
     latest_revision,
+    latest_revision_event,
     latest_working,
+    revision_view,
     record_event,
     require_open,
     save_revision,
@@ -50,6 +52,8 @@ from ..ordering import (
     require_delivery_mode,
     require_page_name,
     require_payment_mode,
+    payments_after,
+    payments_before,
     return_settlement,
     revised_bill,
     add_return_refund,
@@ -243,11 +247,17 @@ def order_detail(db: Session, order) -> dict:
     payload = order_payload(order, include_admin_notes=True)
     payload["history"] = history_payload(db, order.id)
     payload["working"] = latest_working(db, order)
-    update_revision = latest_revision(db, order, "update")
-    return_revision = latest_revision(db, order, "return")
+    update_event = latest_revision_event(db, order, "update")
+    return_event = latest_revision_event(db, order, "return")
+    update_revision = revision_view(update_event)
+    return_revision = revision_view(return_event)
     payload["update_revision"] = update_revision
     payload["return_revision"] = return_revision
-    payload["update_bill"] = revised_bill(order, (update_revision or {}).get("items")) if update_revision else None
+    if update_revision:
+        prior = payments_before(order, return_event.created_at) if return_event else None
+        payload["update_bill"] = revised_bill(order, update_revision.get("items"), prior)
+    else:
+        payload["update_bill"] = None
     payload["return_bill"] = return_settlement(order, (return_revision or {}).get("items")) if return_revision else None
     return payload
 
@@ -470,8 +480,9 @@ def admin_updated_receipt(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-updated-receipt.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    show_latest_status = latest_revision(db, order, "return") is None
-    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=show_latest_status, include_status=show_latest_status))
+    return_event = latest_revision_event(db, order, "return")
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, updated_receipt_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=True, include_status=return_event is None, payments=earlier))
 
 
 @router.get("/orders/{order_id}/updated-sales-order.pdf")
@@ -481,8 +492,9 @@ def admin_updated_sales_order(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no sales order.")
     filename = f"{order.order_number}-updated-sales-order.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    show_latest_status = latest_revision(db, order, "return") is None
-    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=show_latest_status, include_status=show_latest_status))
+    return_event = latest_revision_event(db, order, "return")
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, updated_sales_order_pdf(order, update_items, include_admin_notes=True, terms=term_lines(db), include_payments=True, include_status=return_event is None, payments=earlier))
 
 
 @router.get("/orders/{order_id}/return-exchange.pdf")
@@ -492,8 +504,11 @@ def admin_return_exchange(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="A quotation has no receipt.")
     filename = f"{order.order_number}-return-exchange.pdf"
     update_items = (latest_revision(db, order, "update") or {}).get("items") or []
-    return_items = (latest_revision(db, order, "return") or {}).get("items") or []
-    return pdf_download(filename, return_exchange_pdf(order, update_items, return_items, include_admin_notes=True, terms=term_lines(db)))
+    return_event = latest_revision_event(db, order, "return")
+    return_items = (return_event.snapshot.get("items") if return_event else None) or []
+    earlier = payments_before(order, return_event.created_at) if return_event else None
+    later = payments_after(order, return_event.created_at) if return_event else None
+    return pdf_download(filename, return_exchange_pdf(order, update_items, return_items, include_admin_notes=True, terms=term_lines(db), earlier_payments=earlier, later_payments=later))
 
 
 @router.get("/orders/{order_id}/purchase-order.pdf")

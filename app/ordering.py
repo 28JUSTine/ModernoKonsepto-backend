@@ -193,6 +193,22 @@ def payment_updates_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
+def payments_before(order: SalesOrder, moment) -> list:
+    """Payments saved before a later return. A payment with no time stays with the earlier bill."""
+    chosen = []
+    for row in order.payments:
+        if moment is None or row.created_at is None or row.created_at < moment:
+            chosen.append(row)
+    return chosen
+
+
+def payments_after(order: SalesOrder, moment) -> list:
+    """Payments saved once the return was already the latest order."""
+    if moment is None:
+        return []
+    return [row for row in order.payments if row.created_at is not None and row.created_at >= moment]
+
+
 def starting_balance(order: SalesOrder, payment: PaymentMode | None = None) -> Decimal | None:
     """What was left after the original paid amount, before any later payment."""
     net = order_total(order)
@@ -396,7 +412,7 @@ def order_total(order: SalesOrder) -> Decimal:
     return total.quantize(Decimal("0.01"))
 
 
-def revised_bill(order: SalesOrder, items: list[dict] | None) -> dict:
+def revised_bill(order: SalesOrder, items: list[dict] | None, payments=None) -> dict:
     """The same fees and payments, with the items total taken from these lines."""
     goods = Decimal("0.00")
     for item in items or []:
@@ -415,7 +431,10 @@ def revised_bill(order: SalesOrder, items: list[dict] | None) -> dict:
     else:
         remaining = (net - paid).quantize(Decimal("0.01"))
         base = None if remaining <= 0 else remaining
-    added = payment_updates_total(order)
+    if payments is None:
+        added = payment_updates_total(order)
+    else:
+        added = sum((Decimal(row.amount) for row in payments), Decimal("0.00")).quantize(Decimal("0.01"))
     if base is None or added >= base:
         balance = None
     else:
