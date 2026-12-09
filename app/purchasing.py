@@ -13,9 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from .models import Material, PageName
-from .ordering import list_orders, material_label
+from .ordering import current_order_lines, list_orders, material_label
 from .serialize import money
-from .reports import checked_filters, matches
+from .reports import checked_filters, matches, material_costs, revision_events
 
 
 @dataclass
@@ -40,12 +40,10 @@ def extra_lines(names: list[str], quantities: list[str]) -> list[dict]:
     return lines
 
 
-def _line_matches(item, choice: PurchaseChoice) -> bool:
-    warehouse = item.material.warehouse or ""
-    code = item.material.internal_code or ""
+def _line_matches(warehouse: str, code: str, material_id: int, choice: PurchaseChoice) -> bool:
     if choice.warehouse and warehouse != choice.warehouse:
         return False
-    if choice.material_id is not None and item.material_id != choice.material_id:
+    if choice.material_id is not None and material_id != choice.material_id:
         return False
     if choice.internal_code and code != choice.internal_code:
         return False
@@ -56,22 +54,26 @@ def collect_purchase(db: Session, report_filters, choice: PurchaseChoice) -> dic
     """Sum the quantities that should be bought together."""
     grouped: dict[tuple, dict] = {}
     order_numbers = []
-    for order in list_orders(db):
-        if not matches(order, report_filters):
-            continue
+    orders = [order for order in list_orders(db) if matches(order, report_filters)]
+    events = revision_events(db, [order.id for order in orders])
+    lines_by_order = {order.id: current_order_lines(order, events.get(order.id, [])) for order in orders}
+    costs = material_costs(db, lines_by_order, orders)
+    for order in orders:
         used = False
-        for item in order.items:
-            if not _line_matches(item, choice):
+        for item in lines_by_order[order.id]:
+            warehouse = item.get("warehouse") or ""
+            code = item.get("internal_code") or ""
+            material_id = item.get("material_id")
+            if not _line_matches(warehouse, code, material_id, choice):
                 continue
             used = True
-            warehouse = item.material.warehouse or "Not set"
-            code = item.material.internal_code or ""
-            key = (warehouse, code or f"material-{item.material_id}")
+            warehouse_name = warehouse or "Not set"
+            key = (warehouse_name, code or f"material-{material_id}")
             found = grouped.get(key)
             if found is None:
                 found = {
-                    "warehouse": warehouse,
-                    "material": material_label(item.material),
+                    "warehouse": warehouse_name,
+                    "material": item.get("name") or "-",
                     "internal_code": code or "-",
                     "quantity": 0,
                     "orders": [],
@@ -79,9 +81,10 @@ def collect_purchase(db: Session, report_filters, choice: PurchaseChoice) -> dic
                     "line_total": None,
                 }
                 grouped[key] = found
-            found["quantity"] += item.quantity
-            if item.material.cost is not None:
-                unit = Decimal(item.material.cost)
+            found["quantity"] += int(item.get("quantity") or 0)
+            unit_cost = costs.get(material_id)
+            if unit_cost is not None:
+                unit = Decimal(unit_cost)
                 line_total = (unit * found["quantity"]).quantize(Decimal("0.01"))
                 found["cost"] = money(unit)
                 found["line_total"] = money(line_total)

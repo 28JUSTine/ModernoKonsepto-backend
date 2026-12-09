@@ -37,6 +37,7 @@ from ..order_history import (
     set_fulfillment,
     snapshot_from_order,
 )
+from ..reports import material_costs, revision_events
 from ..terms import term_lines
 from ..models import AssistanceFee, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, User
 from ..ordering import (
@@ -44,6 +45,7 @@ from ..ordering import (
     list_order_page,
     load_order,
     buyer_for_account,
+    current_order_lines,
     latest_order_figures,
     order_payload,
     add_payment_update,
@@ -522,7 +524,10 @@ def admin_purchase_order(order_id: int, db: Session = Depends(get_db)):
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="A quotation has no purchase order.")
     filename = f"{order.order_number}-purchase-order.pdf"
-    return pdf_download(filename, purchase_order_pdf(order, terms=term_lines(db)))
+    events = revision_events(db, [order.id])
+    lines = current_order_lines(order, events.get(order.id, []))
+    costs = material_costs(db, {order.id: lines}, [order])
+    return pdf_download(filename, purchase_order_pdf(order, terms=term_lines(db), lines=lines, costs=costs))
 
 
 @router.get("/quotations/{order_id}/quotation.pdf")

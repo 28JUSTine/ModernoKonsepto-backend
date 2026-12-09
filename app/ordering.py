@@ -475,6 +475,21 @@ def _original_item_rows(order: SalesOrder) -> list[dict]:
     ]
 
 
+def saved_item_rows(order: SalesOrder) -> list[dict]:
+    """The original lines, with the names and staff fields a report or document prints."""
+    return [
+        {
+            "material_id": item.material_id,
+            "name": material_label(item.material),
+            "quantity": item.quantity,
+            "unit_price": money(item.unit_price),
+            "warehouse": item.material.warehouse or "",
+            "internal_code": item.material.internal_code or "",
+        }
+        for item in order.items
+    ]
+
+
 def lines_before_latest_return(order: SalesOrder) -> list[dict]:
     """The materials already on the DR before the latest return or exchange."""
     events = [
@@ -526,6 +541,44 @@ def items_after_same_exchange(previous: list[dict], items: list[dict] | None) ->
     if not drop:
         return rows
     return [row for row in rows if row.get("material_id") not in drop]
+
+
+def current_order_lines(order: SalesOrder, events: list) -> list[dict]:
+    """The materials on the latest bill. A return wins, then an update, then the original lines."""
+    ordered = sorted(
+        (event for event in events if event.kind in ("update", "return") and event.snapshot),
+        key=lambda event: (_event_moment(event), event.id),
+    )
+    update_items = None
+    return_items = None
+    before = None
+    baseline = None
+    for event in ordered:
+        items = event.snapshot.get("items") or []
+        if event.kind == "return":
+            baseline = before if before is not None else _original_item_rows(order)
+            return_items = items
+        else:
+            update_items = items
+        before = items
+    if return_items is not None:
+        previous = baseline if baseline is not None else _original_item_rows(order)
+        return items_after_same_exchange(previous, return_items)
+    if update_items is not None:
+        return list(update_items)
+    return saved_item_rows(order)
+
+
+def return_document_lines(order: SalesOrder, update_items: list[dict] | None, return_items: list[dict] | None) -> list[dict]:
+    """The latest return list, with a removed line still shown at quantity 0."""
+    counted = items_after_same_exchange(lines_before_latest_return(order), return_items)
+    baseline = update_items if update_items else saved_item_rows(order)
+    seen = {row.get("material_id") for row in counted}
+    shown = list(counted)
+    for earlier in baseline:
+        if earlier.get("material_id") not in seen:
+            shown.append({**earlier, "quantity": 0})
+    return shown
 
 
 def return_settlement(order: SalesOrder, items: list[dict] | None) -> dict:
