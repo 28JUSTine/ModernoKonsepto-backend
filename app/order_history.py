@@ -303,6 +303,8 @@ def save_revision(db: Session, order: SalesOrder, kind: str, form, user: User) -
     require_open(order)
     if kind not in REVISION_KINDS:
         raise HTTPException(status_code=422, detail="Choose an update or a return.")
+    if kind == "update" and (order.fulfillment_status or "ongoing") == "complete":
+        raise HTTPException(status_code=409, detail="This order is complete, so it cannot be updated. A return can still be saved.")
     before = latest_working(db, order)
     snapshot = build_snapshot(db, order, form)
     summary = change_summary(before, snapshot)
