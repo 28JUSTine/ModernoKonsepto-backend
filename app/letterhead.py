@@ -28,7 +28,12 @@ TERMS = [
 
 
 def pdf_text(value) -> str:
-    return str(value).encode("latin-1", "replace").decode("latin-1")
+    """Helvetica can only draw a plain dash, so the long dash in a material name is replaced first."""
+    text = str(value)
+    text = text.replace("\u2014", "-").replace("\u2013", "-")
+    text = text.replace("\u2018", "'").replace("\u2019", "'")
+    text = text.replace("\u201c", '"').replace("\u201d", '"')
+    return text.encode("latin-1", "replace").decode("latin-1")
 
 
 def brand_logo(page_name: str | None) -> Path | None:
