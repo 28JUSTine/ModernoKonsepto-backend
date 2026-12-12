@@ -27,6 +27,7 @@ from ..models import (
     SalesOrderItem,
     User,
 )
+from ..groups import remember_subcategory, remember_subgroup
 from ..overview import build_overview, build_role_overview
 from ..paging import PAGE_SIZE, clean_page, page_result
 from ..security import require_role
@@ -324,6 +325,9 @@ def create_material(form: MaterialWrite, db: Session = Depends(get_db)):
         listed=True,
     )
     _apply_page_details(material, form, category)
+    subcategory = remember_subcategory(db, category, form.subcategory)
+    if subcategory:
+        remember_subgroup(db, subcategory, form.name)
     db.add(material)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))
@@ -349,6 +353,9 @@ def update_material(material_id: int, form: MaterialWrite, db: Session = Depends
     material.warehouse = form.warehouse.strip()
     material.internal_code = form.internal_code.strip()
     _apply_page_details(material, form, category)
+    subcategory = remember_subcategory(db, category, form.subcategory)
+    if subcategory:
+        remember_subgroup(db, subcategory, form.name)
     material.updated_at = datetime.now(timezone.utc)
     db.commit()
     saved = db.scalar(select(Material).options(joinedload(Material.category)).where(Material.id == material.id))

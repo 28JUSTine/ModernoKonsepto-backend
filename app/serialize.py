@@ -18,7 +18,7 @@ def money(value: Decimal | None) -> float | None:
     return float(Decimal(value).quantize(Decimal("0.01")))
 
 
-def public_category(category: Category, product_count: int) -> dict:
+def public_category(category: Category, product_count: int, subcategories: list | None = None) -> dict:
     return {
         "slug": category.slug,
         "name": category.name,
@@ -27,6 +27,7 @@ def public_category(category: Category, product_count: int) -> dict:
         "swatch": category.swatch or [],
         "image": category.image,
         "product_count": product_count,
+        "subcategories": subcategories or [],
     }
 
 

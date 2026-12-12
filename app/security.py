@@ -112,6 +112,10 @@ def require_role(
         return user
     grants = grants_for(db, user.role)
     needed = permission_for(request.url.path, request.method)
+    if needed == "orders.revision" and grants & {"orders.update", "orders.return"}:
+        return user
+    if needed == "orders.fulfillment" and grants & {"orders.update", "orders.cancel"}:
+        return user
     if needed and needed in grants:
         return user
     path = request.url.path
