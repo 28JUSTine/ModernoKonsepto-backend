@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode
+from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, Subcategory
 from ..places import suggest_branches
 from ..security import get_current_user, require_user
 from ..serialize import money, public_catalog, public_category
@@ -53,14 +53,22 @@ def _group_count(materials: list[Material], category_id: int) -> int:
     return len(names)
 
 
+def _subcategory_names(db: Session, category_id: int) -> list[dict]:
+    rows = db.scalars(
+        select(Subcategory).where(Subcategory.category_id == category_id).order_by(Subcategory.sort_order, Subcategory.name)
+    ).all()
+    return [{"name": row.name} for row in rows]
+
+
 @router.get("/categories")
 def list_categories(db: Session = Depends(get_db)):
     materials = _materials(db)
     listed = []
     for category in _categories(db):
         count = _group_count(materials, category.id)
-        if count:
-            listed.append(public_category(category, count))
+        children = _subcategory_names(db, category.id)
+        if count or children:
+            listed.append(public_category(category, count, children))
     return listed
 
 
@@ -70,7 +78,7 @@ def get_category(slug: str, db: Session = Depends(get_db)):
     if not category:
         raise HTTPException(status_code=404, detail="Category not found")
     count = _group_count(_materials(db), category.id)
-    return public_category(category, count)
+    return public_category(category, count, _subcategory_names(db, category.id))
 
 
 class LocationQuery(BaseModel):

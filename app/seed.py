@@ -15,11 +15,15 @@ from sqlalchemy.orm import Session
 from .access import (
     ensure_balance_task,
     ensure_material_view,
+    ensure_order_actions,
     ensure_partnership_view,
     ensure_portfolio_update,
     ensure_quotation_tasks,
     ensure_roles,
+    ensure_super_tasks,
+    ensure_tasks,
 )
+from .groups import ensure_groups
 from .content import seed_document_content
 from .catalog_import import apply_catalog
 from .config import ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD
@@ -92,6 +96,9 @@ def seed(db: Session) -> None:
         db.commit()
 
     ensure_roles(db)
+    ensure_tasks(db)
+    ensure_super_tasks(db)
+    ensure_order_actions(db)
     ensure_quotation_tasks(db)
     ensure_balance_task(db)
     ensure_material_view(db)
@@ -99,6 +106,7 @@ def seed(db: Session) -> None:
     ensure_portfolio_update(db)
     seed_document_content(db)
     apply_catalog(db)
+    ensure_groups(db)
 
     if db.scalar(select(func.count()).select_from(DeliveryMode)) == 0:
         for index, name in enumerate(DELIVERY_MODES):

@@ -79,7 +79,15 @@ def build_role_overview(db: Session, permissions: set[str]) -> dict:
             "money": money_value,
         })
 
-    sees_orders = bool(allowed & {"orders.view", "orders.create", "orders.update", "orders.purchase"})
+    sees_orders = bool(allowed & {
+        "orders.view",
+        "orders.create",
+        "orders.edit",
+        "orders.update",
+        "orders.return",
+        "orders.cancel",
+        "orders.purchase",
+    })
     sees_payment_status = bool(allowed & {"orders.create", "orders.update"})
     sees_purchase = "orders.purchase" in allowed
     sees_reports = "reports.view" in allowed

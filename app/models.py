@@ -73,6 +73,41 @@ class Category(Base):
     sort_order: Mapped[int] = mapped_column(default=0)
 
     materials: Mapped[list["Material"]] = relationship(back_populates="category")
+    subcategories: Mapped[list["Subcategory"]] = relationship(back_populates="category")
+
+
+class Subcategory(Base):
+    """A group under one main category, such as Boards under Wall."""
+
+    __tablename__ = "subcategories"
+    __table_args__ = (UniqueConstraint("category_id", "name", name="uq_category_subcategory"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), index=True)
+    slug: Mapped[str] = mapped_column(String(140), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    category: Mapped[Category] = relationship(back_populates="subcategories")
+    subgroups: Mapped[list["Subgroup"]] = relationship(back_populates="subcategory")
+
+
+class Subgroup(Base):
+    """A further group under a subcategory, such as Shallow Groove under WPC Fluted Panels.
+
+    Some subcategories, such as SPC Flooring, have materials directly and no further group.
+    """
+
+    __tablename__ = "subgroups"
+    __table_args__ = (UniqueConstraint("subcategory_id", "name", name="uq_subcategory_subgroup"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subcategory_id: Mapped[int] = mapped_column(ForeignKey("subcategories.id"), index=True)
+    slug: Mapped[str] = mapped_column(String(140), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    subcategory: Mapped[Subcategory] = relationship(back_populates="subgroups")
 
 
 class Material(Base):
@@ -398,3 +433,15 @@ class AccessGrant(Base):
     permission: Mapped[str] = mapped_column(String(40))
 
     role: Mapped[AccessRole] = relationship(back_populates="grants")
+
+
+class AccessTask(Base):
+    """One action a role can be given. Built-in actions stay because the site checks their keys."""
+
+    __tablename__ = "access_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    label: Mapped[str] = mapped_column(String(80))
+    built_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(default=0)

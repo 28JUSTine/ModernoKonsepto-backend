@@ -14,6 +14,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .groups import ensure_groups
 from .models import Category, Material
 from .product_images import attach_local_images
 from .product_sheet import (
@@ -452,3 +453,4 @@ def apply_catalog(db: Session) -> None:
         elif first_import and not material.internal_code:
             material.listed = False
     db.commit()
+    ensure_groups(db)

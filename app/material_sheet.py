@@ -14,6 +14,7 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .groups import remember_subcategory, remember_subgroup
 from .models import Category, Material
 from .product_images import pack_features
 from .product_sheet import split_dimensions
@@ -315,6 +316,9 @@ def apply_sheet(db: Session, content: bytes) -> dict:
             material.accessories = accessories
             db.add(material)
             db.flush()
+            saved_group = remember_subcategory(db, category, subcategory)
+            if saved_group:
+                remember_subgroup(db, saved_group, name)
             created += 1
             continue
 
@@ -343,6 +347,9 @@ def apply_sheet(db: Session, content: bytes) -> dict:
             material.features = _packed(feature_names, material, category)
         if accessories:
             material.accessories = accessories
+        saved_group = remember_subcategory(db, category, subcategory)
+        if saved_group:
+            remember_subgroup(db, saved_group, name or material.name)
         updated += 1
 
     db.commit()

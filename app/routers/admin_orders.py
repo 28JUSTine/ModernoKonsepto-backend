@@ -24,6 +24,7 @@ from ..documents import (
     updated_receipt_pdf,
     updated_sales_order_pdf,
 )
+from ..access import grants_for
 from ..order_history import (
     change_summary,
     history_payload,
@@ -400,6 +401,11 @@ def save_order_revision(
     order = saved_order(db, order_id)
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
+    if user.role != "super_admin":
+        allowed = grants_for(db, user.role)
+        needed = "orders.return" if form.kind == "return" else "orders.update"
+        if needed not in allowed:
+            raise HTTPException(status_code=403, detail="This is only available to that role.")
     save_revision(db, order, form.kind, form, user)
     return order_detail(db, load_order(db, order.id))
 
@@ -415,6 +421,11 @@ def save_fulfillment(
     if order.kind == "quotation":
         raise HTTPException(status_code=404, detail="Order not found.")
     require_open(order)
+    if user.role != "super_admin":
+        allowed = grants_for(db, user.role)
+        needed = "orders.cancel" if form.fulfillment_status == "cancelled" else "orders.update"
+        if needed not in allowed:
+            raise HTTPException(status_code=403, detail="This is only available to that role.")
     set_fulfillment(db, order, form.fulfillment_status, user)
     return order_detail(db, load_order(db, order.id))
 

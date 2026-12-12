@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import AccessGrant, AccessRole
+from .models import AccessGrant, AccessRole, AccessTask
 
 PERMISSIONS = [
     ("overview.view", "View overview"),
@@ -34,7 +34,10 @@ PERMISSIONS = [
     ("pages.update", "Update pages and delivery"),
     ("orders.view", "View orders"),
     ("orders.create", "Create orders"),
-    ("orders.update", "Update orders"),
+    ("orders.edit", "Edit an order"),
+    ("orders.update", "Update an order"),
+    ("orders.return", "Return or exchange"),
+    ("orders.cancel", "Cancel an order"),
     ("orders.balance", "Record a payment update"),
     ("orders.purchase", "Generate purchase orders"),
     ("quotations.view", "View quotations"),
@@ -50,7 +53,10 @@ PERMISSION_KEYS = {key for key, _label in PERMISSIONS}
 SALES_TASKS = [
     "orders.view",
     "orders.create",
+    "orders.edit",
     "orders.update",
+    "orders.return",
+    "orders.cancel",
     "orders.balance",
     "quotations.view",
     "quotations.create",
@@ -95,6 +101,48 @@ def seller_slugs(db: Session) -> set[str]:
     ).all()
     slugs.update(rows)
     return slugs
+
+
+def ensure_tasks(db: Session) -> None:
+    """Add a built-in action the first time it appears. A renamed label is left as the super admin saved it."""
+    for index, (key, label) in enumerate(PERMISSIONS):
+        row = db.scalar(select(AccessTask).where(AccessTask.key == key))
+        if row:
+            continue
+        db.add(AccessTask(key=key, label=label, built_in=True, sort_order=index))
+    db.commit()
+
+
+def task_catalog(db: Session) -> list[dict]:
+    rows = db.scalars(select(AccessTask).order_by(AccessTask.sort_order, AccessTask.id)).all()
+    if not rows:
+        return [{"key": key, "label": label, "built_in": True} for key, label in PERMISSIONS]
+    return [{"key": row.key, "label": row.label, "built_in": row.built_in} for row in rows]
+
+
+def ensure_super_tasks(db: Session) -> None:
+    """Show every current action on the super admin role. Extra tasks already saved stay."""
+    role = db.scalar(select(AccessRole).where(AccessRole.slug == "super_admin"))
+    if not role:
+        return
+    current = grants_for(db, "super_admin")
+    for key, _label in PERMISSIONS:
+        if key not in current:
+            db.add(AccessGrant(role_id=role.id, permission=key))
+    db.commit()
+
+
+def ensure_order_actions(db: Session) -> None:
+    """A role that can update an order can also edit, return, and cancel until those are turned off."""
+    extras = ("orders.edit", "orders.return", "orders.cancel")
+    for role in db.scalars(select(AccessRole)).all():
+        current = grants_for(db, role.slug)
+        if "orders.update" not in current:
+            continue
+        for key in extras:
+            if key not in current:
+                db.add(AccessGrant(role_id=role.id, permission=key))
+    db.commit()
 
 
 def ensure_roles(db: Session) -> None:
@@ -191,9 +239,11 @@ def permission_for(path: str, method: str) -> str | None:
         return "orders.purchase" if method == "GET" else None
     if rest.startswith("/orders"):
         if rest.endswith("/revision") and method == "POST":
-            return "orders.update"
+            return "orders.revision"
         if rest.endswith("/fulfillment") and method == "PATCH":
-            return "orders.update"
+            return "orders.fulfillment"
+        if method == "PUT" and rest.count("/") == 2:
+            return "orders.edit"
         if rest.endswith(("/updated-order.pdf", "/history-order.pdf", "/updated-sales-order.pdf", "/return-exchange.pdf")):
             return "orders.update" if method == "GET" else None
         if rest.endswith("/balance") and method == "PATCH":
@@ -233,7 +283,7 @@ def permission_for(path: str, method: str) -> str | None:
         if method == "DELETE":
             return "materials.delete"
         return None
-    if rest.startswith("/categories"):
+    if rest.startswith("/categories") or rest.startswith("/subcategories") or rest.startswith("/subgroups"):
         return _by_method(method, "categories")
     if rest.startswith("/accounts"):
         return _by_method(method, "accounts")
@@ -288,10 +338,11 @@ def unique_slug(db: Session, name: str) -> str:
     return slug
 
 
-def checked_permissions(keys: list[str]) -> list[str]:
+def checked_permissions(db: Session, keys: list[str]) -> list[str]:
+    allowed = {row.key for row in db.scalars(select(AccessTask)).all()} or PERMISSION_KEYS
     cleaned = []
     for key in keys:
-        if key not in PERMISSION_KEYS:
+        if key not in allowed:
             raise HTTPException(status_code=422, detail="Choose tasks from the list.")
         if key not in cleaned:
             cleaned.append(key)
