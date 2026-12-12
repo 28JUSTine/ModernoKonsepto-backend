@@ -91,6 +91,11 @@ def revision_view(event) -> dict | None:
     return body
 
 
+def order_was_edited(db: Session, order_id: int) -> bool:
+    """Edit rewrites the original order, so it can be used only once."""
+    return any(event.kind == "edit" for event in _events(db, order_id))
+
+
 def history_payload(db: Session, order_id: int) -> list[dict]:
     """Newest change first, so the log and the history print read the same way."""
     rows = []
