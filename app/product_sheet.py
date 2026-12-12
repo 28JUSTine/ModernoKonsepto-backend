@@ -5,6 +5,7 @@ what a buyer sees on the product page. Cost is not copied onto the page.
 """
 
 import re
+from decimal import Decimal, InvalidOperation
 
 APPLICATIONS = {"indoor", "outdoor", "indoor/outdoor", "indoor / outdoor"}
 SKIP_NOTES = ("link", "text only", "sa lahat", "kulang", "optional ang", "http")
@@ -229,6 +230,19 @@ def _drive_image(value) -> str:
     return f"https://drive.google.com/thumbnail?id={found.group(1)}&sz=w800"
 
 
+def _sheet_money(value) -> str:
+    """Keep a sheet amount as pesos with two decimals. A blank cell stays blank."""
+    if value in (None, ""):
+        return ""
+    text = str(value).replace("₱", "").replace("PHP", "").replace(",", "").strip()
+    if not text:
+        return ""
+    try:
+        return f"{Decimal(text).quantize(Decimal('0.01')):.2f}"
+    except InvalidOperation:
+        return ""
+
+
 def read_row_accessories(row: tuple) -> list[dict]:
     """Accessory groups start after the selling price. Each group is name, size, cost, and price."""
     accessories = []
@@ -240,7 +254,14 @@ def read_row_accessories(row: tuple) -> list[dict]:
             size = str(row[index + 1]).strip()
         label = accessory_label(name)
         if label:
-            accessories.append({"name": label, "size": size})
+            item = {"name": label, "size": size}
+            cost = _sheet_money(row[index + 2] if index + 2 < len(row) else None)
+            selling = _sheet_money(row[index + 3] if index + 3 < len(row) else None)
+            if cost:
+                item["cost"] = cost
+            if selling:
+                item["selling_price"] = selling
+            accessories.append(item)
         index += 4
     return _unique(accessories)
 
@@ -374,12 +395,18 @@ def combine_accessories(shade_rows: list[dict], shared_rows: list[dict]) -> list
 
 
 def _unique(rows: list[dict]) -> list[dict]:
-    seen = set()
-    result = []
+    seen = {}
+    order = []
     for row in rows:
-        key = (row.get("name"), row.get("size"))
-        if not row.get("name") or key in seen:
+        name = row.get("name")
+        if not name:
             continue
-        seen.add(key)
-        result.append({"name": row["name"], "size": row.get("size") or ""})
-    return result
+        key = (name, row.get("size") or "")
+        if key not in seen:
+            order.append(key)
+            seen[key] = {"name": name, "size": key[1]}
+        current = seen[key]
+        for field in ("selling_price", "cost"):
+            if row.get(field) and not current.get(field):
+                current[field] = row[field]
+    return [seen[key] for key in order]

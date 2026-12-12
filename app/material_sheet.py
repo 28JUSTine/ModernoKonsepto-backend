@@ -33,12 +33,20 @@ HEADERS = [
     "Features",
     "Accessory 1 name",
     "Accessory 1 size",
+    "Accessory 1 cost",
+    "Accessory 1 selling price",
     "Accessory 2 name",
     "Accessory 2 size",
+    "Accessory 2 cost",
+    "Accessory 2 selling price",
     "Accessory 3 name",
     "Accessory 3 size",
+    "Accessory 3 cost",
+    "Accessory 3 selling price",
     "Accessory 4 name",
     "Accessory 4 size",
+    "Accessory 4 cost",
+    "Accessory 4 selling price",
 ]
 
 HEADER_NAMES = {
@@ -90,8 +98,16 @@ def template_bytes() -> bytes:
         "Top-Tier Craftmanship; Water & Moisture Resistant",
         "L-Corner",
         "3000 x 25 x 25 mm",
+        150,
+        345,
         "Buckle",
         "44 x 33mm",
+        2,
+        11.5,
+        "",
+        "",
+        "",
+        "",
         "",
         "",
         "",
@@ -103,7 +119,8 @@ def template_bytes() -> bytes:
     notes.append(["Application is indoor, outdoor, or both."])
     notes.append(["Dimensions look like 2900 x 160 x 24mm."])
     notes.append(["Separate features with a semicolon. The page uses an icon when that feature already has one."])
-    notes.append(["Add Accessory 5 name and Accessory 5 size if a shade needs another accessory."])
+    notes.append(["Each accessory is name, size, cost, then selling price. Add Accessory 5 the same way if a shade needs another."])
+    notes.append(["Buyers can see an accessory selling price when they are logged in. They do not see the accessory cost."])
     notes.append(["Buyers do not see the warehouse, the internal code, or the cost."])
     notes.append(["Upload the product photo and the close-up drawing on the material form."])
     buffer = BytesIO()
@@ -113,9 +130,10 @@ def template_bytes() -> bytes:
 
 def _canonical(label: str) -> str:
     text = re.sub(r"[\s_-]+", " ", str(label).strip().casefold())
-    accessory = re.fullmatch(r"accessory (\d+) (name|size)", text)
+    accessory = re.fullmatch(r"accessory (\d+) (name|size|cost|selling price)", text)
     if accessory:
-        return f"accessory_{accessory.group(1)}_{accessory.group(2)}"
+        kind = "selling_price" if accessory.group(2) == "selling price" else accessory.group(2)
+        return f"accessory_{accessory.group(1)}_{kind}"
     return HEADER_NAMES.get(text, "")
 
 
@@ -173,7 +191,18 @@ def _accessories(row: tuple, columns: dict[str, int]) -> tuple[list[dict], str]:
             continue
         if not name:
             return [], f"Accessory {number} needs a name."
-        found.append({"name": name, "size": size})
+        item = {"name": name, "size": size}
+        cost = _decimal(_cell(row, columns, f"accessory_{number}_cost"))
+        selling = _decimal(_cell(row, columns, f"accessory_{number}_selling_price"))
+        if cost is not None and cost < 0:
+            return [], f"Accessory {number} cost must be 0 or more."
+        if selling is not None and selling < 0:
+            return [], f"Accessory {number} selling price must be 0 or more."
+        if cost is not None:
+            item["cost"] = f"{cost:.2f}"
+        if selling is not None:
+            item["selling_price"] = f"{selling:.2f}"
+        found.append(item)
     return found, ""
 
 

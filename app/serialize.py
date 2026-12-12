@@ -30,8 +30,34 @@ def public_category(category: Category, product_count: int) -> dict:
     }
 
 
+def shown_accessories(rows, include_prices: bool, include_cost: bool = False) -> list[dict]:
+    """Buyers can see an accessory price when prices are on. Cost stays on the staff form."""
+    shown = []
+    for row in rows or []:
+        if isinstance(row, str):
+            name, size = row, ""
+            selling = ""
+            cost = ""
+        elif isinstance(row, dict):
+            name = row.get("name") or ""
+            size = row.get("size") or ""
+            selling = row.get("selling_price") or ""
+            cost = row.get("cost") or ""
+        else:
+            continue
+        if not str(name).strip():
+            continue
+        item = {"name": name, "size": size}
+        if include_prices and selling not in ("", None):
+            item["selling_price"] = selling
+        if include_cost and cost not in ("", None):
+            item["cost"] = cost
+        shown.append(item)
+    return shown
+
+
 def material_for_viewer(material: Material, include_prices: bool) -> dict:
-    data = public_material(material)
+    data = public_material(material, include_prices)
     if include_prices:
         return data
     data["price"] = None
@@ -39,7 +65,7 @@ def material_for_viewer(material: Material, include_prices: bool) -> dict:
     return data
 
 
-def public_material(material: Material) -> dict:
+def public_material(material: Material, include_prices: bool = True) -> dict:
     return {
         "slug": material.slug,
         "name": material.name,
@@ -47,7 +73,7 @@ def public_material(material: Material) -> dict:
         "summary": "",
         "description": "",
         "features": material.features or [],
-        "accessories": material.accessories or [],
+        "accessories": shown_accessories(material.accessories, include_prices),
         "profile_url": material.profile_url or "",
         "specs": material.specs or {},
         "price": material.price_label,
@@ -61,7 +87,8 @@ def public_material(material: Material) -> dict:
 
 def admin_material(material: Material) -> dict:
     return {
-        **public_material(material),
+        **public_material(material, True),
+        "accessories": shown_accessories(material.accessories, True, True),
         "id": material.id,
         "selling_price": money(material.selling_price),
         "cost": money(material.cost),
@@ -129,7 +156,7 @@ def public_group(rows: list[Material], include_prices: bool) -> dict:
                 "width": parts.get("Width", ""),
                 "thickness": parts.get("Thickness", ""),
                 "selling_price": money(row.selling_price) if include_prices else None,
-                "accessories": row.accessories or [],
+                "accessories": shown_accessories(row.accessories, include_prices),
                 "profile_url": row.profile_url or "",
             }
         )

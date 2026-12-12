@@ -15,8 +15,14 @@ from .config import MEDIA_DIR
 from .product_sheet import match_key
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
-ICON_FOLDER = "ICONS FOR WEBSITE-20261205T161805Z-1-001"
-PROFILE_FOLDER = "SPECIAL CLOSE UP DIMENSIONS-20261205T161819Z-1-001"
+ICON_FOLDERS = (
+    "ICONS FOR WEBSITE",
+    "ICONS FOR WEBSITE-20261205T161805Z-1-001",
+)
+PROFILE_FOLDERS = (
+    "SPECIAL CLOSE UP DIMENSIONS",
+    "SPECIAL CLOSE UP DIMENSIONS-20261205T161819Z-1-001",
+)
 INDEX_PATH = MEDIA_DIR / "product-image-index.json"
 WAREHOUSES = {"mbzw", "ercm"}
 STOP_WORDS = {"and", "the", "of", "wpc", "series"}
@@ -72,8 +78,8 @@ def attach_local_images(items: list[dict]) -> None:
 
 def load_index() -> dict | None:
     """Rebuild the index from the image folders, or read the last saved copy."""
-    icons_root = _inner_root(SOURCE_ROOT / ICON_FOLDER)
-    profiles_root = _inner_root(SOURCE_ROOT / PROFILE_FOLDER)
+    icons_root = _source_folder(ICON_FOLDERS)
+    profiles_root = _source_folder(PROFILE_FOLDERS)
     if icons_root and profiles_root:
         index = _build_index(icons_root, profiles_root)
         INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -81,6 +87,15 @@ def load_index() -> dict | None:
         return index
     if INDEX_PATH.exists():
         return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+    return None
+
+
+def _source_folder(names: tuple[str, ...]) -> Path | None:
+    """Use the current image folder, then the older dated copy if that folder is missing."""
+    for name in names:
+        found = _inner_root(SOURCE_ROOT / name)
+        if found:
+            return found
     return None
 
 

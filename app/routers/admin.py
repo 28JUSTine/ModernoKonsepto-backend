@@ -40,6 +40,8 @@ router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(re
 class AccessoryWrite(BaseModel):
     name: str = Field(default="", max_length=80)
     size: str = Field(default="", max_length=80)
+    selling_price: Decimal | None = Field(default=None, ge=0)
+    cost: Decimal | None = Field(default=None, ge=0)
 
 
 class MaterialWrite(BaseModel):
@@ -162,6 +164,15 @@ def _stored_media(value: str | None, previous: str | None, blank: str | None) ->
     raise HTTPException(status_code=422, detail="Upload an image file.")
 
 
+def _accessory_row(row: AccessoryWrite) -> dict:
+    item = {"name": row.name.strip(), "size": row.size.strip()}
+    if row.selling_price is not None:
+        item["selling_price"] = f"{row.selling_price:.2f}"
+    if row.cost is not None:
+        item["cost"] = f"{row.cost:.2f}"
+    return item
+
+
 def _apply_page_details(material: Material, form: MaterialWrite, category: Category) -> None:
     material.features = pack_features(
         form.features,
@@ -173,11 +184,7 @@ def _apply_page_details(material: Material, form: MaterialWrite, category: Categ
         },
         material.features,
     )
-    material.accessories = [
-        {"name": row.name.strip(), "size": row.size.strip()}
-        for row in form.accessories
-        if row.name.strip()
-    ]
+    material.accessories = [_accessory_row(row) for row in form.accessories if row.name.strip()]
     material.dimensions = form.dimensions.strip()
     material.specs = split_dimensions(material.dimensions)
     material.profile_url = _stored_media(form.profile_url, material.profile_url, "") or ""

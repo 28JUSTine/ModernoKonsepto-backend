@@ -29,8 +29,11 @@ from .product_sheet import (
 )
 
 ROWS_PATH = Path(__file__).with_name("catalog_rows.json")
-SHEET_PATH = Path(__file__).resolve().parents[2] / "V1_All_Products.xlsx"
-OLDER_SHEET_PATH = Path(__file__).resolve().parents[2] / "All_Products.xlsx"
+SHEET_NAMES = (
+    "All_Products(v2).xlsx",
+    "V1_All_Products.xlsx",
+    "All_Products.xlsx",
+)
 
 CATEGORIES = [
     ("wall", "Wall", "Wall finishes for indoor and outdoor spaces.", "/media/products/wpc-fluted-half-round.jpg", ["#c4a574", "#5c3a21", "#f4f1ea"]),
@@ -315,10 +318,11 @@ def rows_for_database(source: list[dict]) -> list[dict]:
 
 
 def sheet_path() -> Path | None:
-    if SHEET_PATH.exists():
-        return SHEET_PATH
-    if OLDER_SHEET_PATH.exists():
-        return OLDER_SHEET_PATH
+    root = Path(__file__).resolve().parents[2]
+    for name in SHEET_NAMES:
+        path = root / name
+        if path.exists():
+            return path
     return None
 
 

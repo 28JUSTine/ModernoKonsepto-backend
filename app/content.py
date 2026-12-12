@@ -12,6 +12,23 @@ from .storage import load_data
 from .terms import save_terms
 
 
+def _accessory_labels(rows) -> list[str]:
+    """Portfolio shows the accessory name and size. Prices stay on the product page."""
+    labels = []
+    for row in rows or []:
+        if isinstance(row, str):
+            text = row.strip()
+        elif isinstance(row, dict):
+            name = str(row.get("name") or "").strip()
+            size = str(row.get("size") or "").strip()
+            text = f"{name} ({size})" if name and size else name
+        else:
+            text = ""
+        if text and text not in labels:
+            labels.append(text)
+    return labels
+
+
 def store_payload(row: StoreLocation) -> dict:
     return {
         "id": row.id,
@@ -36,7 +53,7 @@ def project_payload(project: PortfolioProject) -> dict:
         materials.append({
             "id": material.id,
             "name": material_label(material),
-            "accessories": material.accessories or [],
+            "accessories": _accessory_labels(material.accessories),
         })
     body = project.body or ""
     return {
