@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, Subcategory
+from ..models import AssistanceFee, Category, DeliveryFee, DeliveryMode, DiscountType, Material, PageName, PaymentMode, Subcategory, Subgroup
 from ..places import suggest_branches
 from ..security import get_current_user, require_user
 from ..serialize import money, public_catalog, public_category
@@ -57,7 +57,13 @@ def _subcategory_names(db: Session, category_id: int) -> list[dict]:
     rows = db.scalars(
         select(Subcategory).where(Subcategory.category_id == category_id).order_by(Subcategory.sort_order, Subcategory.name)
     ).all()
-    return [{"name": row.name} for row in rows]
+    listed = []
+    for row in rows:
+        groups = db.scalars(
+            select(Subgroup).where(Subgroup.subcategory_id == row.id).order_by(Subgroup.sort_order, Subgroup.name)
+        ).all()
+        listed.append({"name": row.name, "subgroups": [{"name": group.name} for group in groups]})
+    return listed
 
 
 @router.get("/categories")
